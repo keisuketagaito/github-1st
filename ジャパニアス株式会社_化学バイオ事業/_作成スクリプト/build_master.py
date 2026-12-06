@@ -1190,14 +1190,148 @@ INTERNAL = [
 for i, t in enumerate(INTERNAL):
     ws.cell(14 + i, 2, f'・{t}').font = Font(name=JP, size=10)
 
+# ======================================================================== VR→ 評価書（売手向け・事業譲渡）
+# 事業部門の事業譲渡のため、時価純資産＝承継する資産・負債（想定0）、正常収益力＝事業所利益（共通費は配賦しない：依頼者方針261125）。
+# 年買法・EV/EBITDAは公式どおり3期加重（5：3：2）。希望金額（2,000万円）の位置づけは「価格水準」シート。
+VRREG = []
+def vr_mark(ws, rng, page, cell='A2'):
+    ws[cell] = f'■ 貼付範囲 {rng} → 評価書「{page}」（数字はここを直す）'
+    ws[cell].font = Font(name=NOTE, size=9, color='C00000')
+    VRREG.append((ws.title, f"'{ws.title}'!{rng}", page))
+
+# --- 承継資産・負債（時価純資産の算定）
+ws = new_sheet('承継資産負債', '承継する資産・負債（時価純資産の算定）', '年買法')
+cw(ws, {'B': 1.0, 'C': 2.4, 'D': 1.5, 'E': 0.9, 'F': 4.4})
+put(ws, 3, 6, '(単位：千円)', 'unit', border=None)
+row(ws, 4, 2, ['区分', '科目', '取扱い（想定）', '評価額', '備考'], 'hdr', size=10, height=19)
+AL = [
+    ('資産', '売掛金（譲渡日までの派遣料）', '承継しない', '譲渡日までの売上は売主が請求・回収する想定'),
+    ('', '現金及び預金', '承継しない', '事業部門の譲渡であり現預金は移転しない'),
+    ('', '事務所（大宮事業所）の敷金・設備', '要確認', '他事業と共用の可能性。承継する場合は契約上の返還額・簿価で評価'),
+    ('', 'PC・携帯電話等の貸与品', '要確認', '事業部PLに減価償却費の計上なし。承継する場合は簿価で評価'),
+    ('負債', '未払給与・社会保険料', '承継しない', '譲渡日までの給与は売主が支払う想定'),
+    ('', '賞与（支給対象期間の経過分）', '要確認', '転籍者の賞与計算期間のうち譲渡日までの経過分を誰が負担するか'),
+    ('', '退職給付（勤続期間分）', '要確認', '事業部PLは概算で引当（2026/11期975千円）。勤続通算の有無で負担が変わる'),
+    ('', '有給休暇の残日数', '要確認', '転籍後に引継ぐ場合は実質的な負担となる'),
+]
+for i, (k1, k2, k3, k4) in enumerate(AL):
+    rr = 5 + i
+    put(ws, rr, 2, k1, 'gry', size=9.5); put(ws, rr, 3, k2, 'lab', size=9.5); put(ws, rr, 4, k3, 'txtc', size=9.5)
+    put(ws, rr, 5, 0, 'num', fmt=KI, size=9.5); put(ws, rr, 6, k4, 'txt', size=8.5)
+    ws.row_dimensions[rr].height = 21
+AL_T = 5 + len(AL)
+put(ws, AL_T, 2, '', 'gryb', border='box'); put(ws, AL_T, 3, '時価純資産（承継純資産）', 'gryb', border='box'); put(ws, AL_T, 4, '', 'gryb', border='box')
+put(ws, AL_T, 5, f'=SUM(E5:E{AL_T - 1})', 'grybn', fmt='#,##0,;△#,##0,;"0"', border='box'); put(ws, AL_T, 6, '承継する資産・負債がない想定のため0', 'gryb', size=8.5, border='box')
+ws.row_dimensions[AL_T].height = 21
+vr_mark(ws, f'B3:F{AL_T}', '承継資産・負債［時価純資産の算定］')
+
+# --- 修正PL（事業部）：正常収益力
+ws = new_sheet('修正PL(事業部)', '修正PLの算定［正常収益力の集計］（事業部PL）', '年買法')
+cw(ws, {'B': 2.55, 'C': 0.85, 'D': 0.72, 'E': 0.85, 'F': 0.85, 'G': 0.72, 'H': 0.85, 'I': 0.85, 'J': 0.72, 'K': 0.85})
+put(ws, 3, 11, '(単位：千円)', 'unit', border=None); ws.merge_cells('J3:K3')
+row(ws, 4, 2, ['科目', '2024/11期', '', '', '2025/11期', '', '', '2026/11期（見込）', '', ''], 'hdr', size=10, height=19)
+row(ws, 5, 2, ['', '帳簿価額', '修正額', '修正後', '帳簿価額', '修正額', '修正後', '帳簿価額', '修正額', '修正後'], 'hdr', size=9, height=16)
+for a_, b_ in (('C4', 'E4'), ('F4', 'H4'), ('I4', 'K4'), ('B4', 'B5')):
+    ws.merge_cells(f'{a_}:{b_}')
+MPL = [('売上高', 'sales', 'lab'), ('売上原価', 'cogs', 'lab'), ('売上総利益', 'gp', 'sub'),
+       ('販売費及び一般管理費（事業部直接費）', 'sga', 'lab'), ('営業利益（事業所利益）', 'op0', 'sub'),
+       ('減価償却費', None, 'lab'), ('EBITDA', 'op0', 'gryb')]
+for i, (lab, key, kd) in enumerate(MPL):
+    rr = 6 + i
+    nk = {'lab': 'num', 'sub': 'subn', 'gryb': 'grybn'}[kd]; bd = 'box' if kd == 'gryb' else 'std'
+    put(ws, rr, 2, lab, kd, border=bd)
+    for j, per in enumerate(('FY24', 'FY25', 'FY26')):
+        c0 = 3 + j * 3
+        bk = f'={P(key, per)}' if key else 0
+        if lab == 'EBITDA':
+            bk = f'={CL(c0)}10+{CL(c0)}11'
+        put(ws, rr, c0, bk, nk, fmt=KI, border=bd)
+        put(ws, rr, c0 + 1, 0 if lab != 'EBITDA' else f'={CL(c0 + 1)}10+{CL(c0 + 1)}11', nk, fmt='#,##0,;△#,##0,;"-"', border=bd)
+        put(ws, rr, c0 + 2, f'={CL(c0)}{rr}+{CL(c0 + 1)}{rr}', nk, fmt=KI, border=bd)
+    ws.row_dimensions[rr].height = 19
+vr_mark(ws, 'B3:K12', '修正PLの算定［正常収益力の集計］')
+note(ws, 14, '※修正額なし。共通費（売主本社費用）は配賦しない（依頼者方針261125）。事業部PLに減価償却費・営業外損益・特別損益の計上はない。2026/11期は10・11月の見込を含む。')
+note(ws, 15, '※EBITDA（修正後）は企業概要書の財務ハイライト（P/L）の事業所利益と一致（チェック：下行）。')
+for j, c in enumerate('EHK'):
+    ws.cell(16, 5 + j * 3, f'=ROUND({c}12-PLハイライト!{"CDE"[j]}8,0)=0')
+
+# --- 年買法（公式シートを事業部用に配線）
+y = wb['年買法']
+MP = "'修正PL(事業部)'"
+y['B3'] = '2026年11月期'
+y['B4'] = '承継純資産（簿価）'; y['C4'] = f"='承継資産負債'!E{AL_T}"
+y['C5'] = 0; y['C6'] = 0
+for c, sc in zip('FGH', 'CFI'):
+    y[f'{c}3'] = {'C': '2024/11期', 'F': '2025/11期', 'I': '2026/11期見込'}[sc]
+    y[f'{c}4'] = f'={MP}!{sc}10'
+    y[f'{c}5'] = f'={MP}!{chr(ord(sc) + 1)}10'
+y['E4'] = '簿価営業利益（事業所利益）'
+y['G8'] = '=SUM(G6:G7)'; y['H8'] = '=SUM(H6:H7)'
+y['K4'] = '=C7'
+y['J6'] = '想定事業価値'
+vr_mark(y, 'B3:M10', '年買法', cell='A1')
+# --- EV/EBITDA
+e = wb['EV EBITDAマルチプル']
+e['B3'] = '2026年11月期'
+for c, sc in zip('FGH', 'CFI'):
+    e[f'{c}3'] = {'C': '2024/11期', 'F': '2025/11期', 'I': '2026/11期見込'}[sc]
+    e[f'{c}4'] = f'={MP}!{sc}10'
+    e[f'{c}5'] = f'={MP}!{chr(ord(sc) + 1)}10'
+    e[f'{c}7'] = f'={MP}!{chr(ord(sc) + 2)}11'
+e['E4'] = '簿価営業利益（事業所利益）'
+e['K9'] = 0
+e['J7'] = '想定事業価値'
+vr_mark(e, 'B3:M10', 'EV/EBITDAマルチプル法', cell='A1')
+# --- ネットキャッシュ（承継する現預金・有利子負債はない想定）
+n = wb['ネットキャッシュ']
+for r_ in range(4, 13):
+    for c in 'BCEF':
+        n[f'{c}{r_}'] = None
+n['B4'] = '現金及び預金（承継しない）'; n['C4'] = 0
+n['E4'] = '借入金（承継しない）'; n['F4'] = 0
+n['E5'] = '賞与・退職給付の未払分（承継の有無は要確認）'; n['F5'] = 0
+n['B5'] = None
+for r_ in range(6, 13):
+    n.row_dimensions[r_].hidden = True
+n['E15'] = None; n['F15'] = None; n['C17'] = None; n['F17'] = None
+vr_mark(n, 'B3:F15', 'ネットキャッシュの算定', cell='A1')
+
+# --- 価格水準（希望金額2,000万円の位置づけ）
+ws = new_sheet('価格水準', '希望金額（2,000万円）の位置づけ', '年買法')
+cw(ws, {'B': 3.9, 'C': 1.2, 'D': 5.6})
+put(ws, 3, 4, '(単位：千円)', 'unit', border=None)
+row(ws, 4, 2, ['項目', '金額・倍率', '算定方法・前提'], 'hdr', size=10, height=19)
+LTMs = (MC[22], MC[33])
+PV = [
+    ('希望金額（譲渡対価）', 20000000, '売主の希望譲渡対価', 'gryb', KI),
+    ('【マーケット】EV/EBITDA法の下限（3倍）', "='EV EBITDAマルチプル'!K7", '基準EBITDA（3期加重5：3：2）×3倍', 'lab', KI),
+    ('希望金額÷基準EBITDA', "=C5/'EV EBITDAマルチプル'!H10", '希望金額が基準EBITDAの何倍に当たるか（実務水準3〜5倍）', 'sub', '0.00"倍"'),
+    ('【コスト】年買法の上限（営業権3年）', '=年買法!M6', '承継純資産0＋基準営業利益（3期加重・税考慮後）×3年', 'lab', KI),
+    ('参考：直近12か月の事業所利益（25/10〜26/9）', f'=SUM({SRC}!{LTMs[0]}{RR["op0"]}:{LTMs[1]}{RR["op0"]})', '立上げ期の赤字を含まない直近の収益力', 'lab', KI),
+    ('参考：同 税考慮後（×（1−34%））', '=C9*(1-0.34)', '年買法と同じ実効税率34%', 'lab', KI),
+    ('参考：直近12か月ベースの年買法（1年）', '=C10*1', '承継純資産0＋税考慮後事業所利益×1年', 'lab', KI),
+    ('参考：直近12か月ベースの年買法（3年）', '=C10*3', '承継純資産0＋税考慮後事業所利益×3年', 'lab', KI),
+    ('希望金額÷税考慮後事業所利益（直近12か月）', '=C5/C10', '希望金額が営業権の何年分に当たるか（実務水準1〜3年）', 'sub', '0.00"年分"'),
+]
+for i, (lab, f, memo, kd, fm) in enumerate(PV):
+    rr = 5 + i
+    nk = {'lab': 'num', 'sub': 'subn', 'gryb': 'grybn'}[kd]; bd = 'box' if kd == 'gryb' else 'std'
+    put(ws, rr, 2, lab, kd, size=9.5, border=bd); put(ws, rr, 3, f, nk, fmt=fm, size=9.5, border=bd)
+    put(ws, rr, 4, memo, 'txt', size=8.5, border=bd)
+    ws.row_dimensions[rr].height = 20
+vr_mark(ws, f'B3:D{4 + len(PV)}', '希望金額（2,000万円）の位置づけ')
+
 # ======================================================================== ルール：貼付範囲一覧
 rule = wb['ルール']
-write_paste_index(rule, REG, start_row=17)
+r_end = write_paste_index(rule, REG, start_row=17)
+rule.cell(r_end + 1, 2, '■ 評価書への貼付範囲一覧（VR→）').font = Font(name=JP, size=11, bold=True, color=NAVY)
+for i_, (k_, ref_, pg_) in enumerate(VRREG):
+    rule.cell(r_end + 2 + i_, 2, f'   {ref_}　→　{pg_}').font = Font(name=NUM, size=10)
 rule['B16'] = ('■ 本件（事業譲渡・事業部門）の運用：公式シートのうち 会社概要／PLハイライト／取引先／従業員 を事業部門用に組み直して使用。'
                'BS・株主・取締役・仕入先・外注先・拠点・不動産・設備・VR→（評価）は対象事業単独の資料がないため未使用。財務の正本は「事業部PL月次」。')
 rule['B16'].font = Font(name=JP, size=10, bold=True, color='C00000')
 os.makedirs(f'{W}/work', exist_ok=True)
-json.dump({'REG': REG, 'RR': RR, 'PC': PC, 'EMP_LAST': EMP_LAST, 'r1': r1, 'endL': endL, 'endR': endR,
+json.dump({'VRREG': VRREG, 'AL_T': AL_T, 'REG': REG, 'RR': RR, 'PC': PC, 'EMP_LAST': EMP_LAST, 'r1': r1, 'endL': endL, 'endR': endR,
            'SGA_TOT_ROW': SGA_TOT_ROW, 'X_ROW': X_ROW, 'ENDED': len(ENDED), 'CODE': CODE},
           open(f'{W}/work/meta.json', 'w'), ensure_ascii=False, indent=1)
 wb.save(f'{W}/work/master_raw.xlsx')

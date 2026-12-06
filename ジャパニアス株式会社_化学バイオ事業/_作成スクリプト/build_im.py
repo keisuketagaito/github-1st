@@ -628,6 +628,10 @@ for el in keep_el:
 ib.strip_red_banners(prs)
 ib.fix_broken_pictures(prs)
 remove_yellow(prs); remove_null_pics(prs); remove_watermark(prs)
+for sh in prs.slides[1].shapes:   # はじめに：ご照会先（当社担当）
+    if sh.has_table and len(sh.table.rows) == 2:
+        for c, t_ in enumerate(['株式会社M&A承継機構', '田垣内　啓介', '080-4737-4326', 'tagaito_keisuke@ma-sg.co.jp']):
+            _st(sh.table.cell(1, c), [t_])
 ib.force_white_headers(prs)
 for sh in prs.slides[1].shapes:
     if sh.has_text_frame and 'ご照会先' in sh.text_frame.text:
