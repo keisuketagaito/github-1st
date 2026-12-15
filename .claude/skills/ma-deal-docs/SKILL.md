@@ -30,6 +30,8 @@ description: >
 
 完成形の実例と作り方：`examples/tsuruoka_261027/README.md`（依頼者が「めちゃ良い感じ」と評価した概要書の作成手順と、
 描画チェックで出た不具合の一覧）。**新しい概要書はこの水準以上で作る。**
+画像中心の**LP型頁**（写真・大きな数字・短い言葉で優良企業として見せる頁）は `examples/logitechno_261215/README.md`
+と `references/im-lp-pages.md`。依頼者の指示で**新しい概要書には必ず3〜5枚入れる**（2026/12）。
 
 python-pptx で白紙から組み立ててはいけない。テンプレートにはマスター・レイアウト・テーマ色・ロゴ・紺のヘッダー帯・
 Confidential表記・ページ番号・報酬体系ページが入っており、再現できない。
@@ -51,7 +53,8 @@ Confidential表記・ページ番号・報酬体系ページが入っており�
 3. **案件ごとに構成を設計する。**標準構成をなぞらず、その会社の魅力と論点に合わせてページを足し引きする（`im-structure.md`「案件ごとの構成の決め方」、`im-design.md` §5）
 4. **事実は隠さず、プラスを先に書く。**マイナスは「一過性」「手当て可能」「手続き中」とセットにする。未確認は「要確認」、推測は「〜と推察」
 5. **実物で検証してから納品する。**全頁を描画して目視（`scripts/render_check.py`）、表の構造チェック、旧版との差分、数字の波及先の検索まで行う（Step 6）
-6. **依頼の意図を汲んで一歩先まで出す。**聞かれたことに答えたうえで、その判断に必要な論点（新規借入・取引先依存・税務・スキームへの影響）と、残っている要確認事項を添える
+6. **一目で魅力が伝わる頁を入れる。**基本情報の直後と事業概要に、写真・数字・短い言葉で見せるLP型頁を3〜5枚（`references/im-lp-pages.md`）。表と文章の頁だけにしない
+7. **依頼の意図を汲んで一歩先まで出す。**聞かれたことに答えたうえで、その判断に必要な論点（新規借入・取引先依存・税務・スキームへの影響）と、残っている要確認事項を添える
 
 ## 企業概要書の標準フロー（鶴岡中央青果261027で確立）
 
@@ -60,7 +63,7 @@ Confidential表記・ページ番号・報酬体系ページが入っており�
 | 1 | 受領資料をすべて読み、データ化する | Drive `read_file_content`、PDFは `pdftotext`、謄本は `registry_parse.py` | 大きいPDFは結果ファイルから本文を抜いて集計。別案件の資料が混ざっていないか目視 |
 | 2 | **公式マスターを埋める** | `assets/master_template.xlsx`（依頼者記入途中のマスターがあればそれを起点） | 財務入力（3期＋進行期）→VR→→IM→の順。1期目・空行は非表示。手順と不具合は `im-design.md` §7 |
 | 3 | 再計算・検算 | soffice＋`inject_cache.py`（またはコピーに `recalc.py`） | 数式エラー0・チェックセルTRUE・調整後EBITDAの3者一致 |
-| 4 | テンプレートから頁構成を作る | `im_builder.open_template()` `keep_slides()` `duplicate_slide()` `strip_red_banners()` `fix_broken_pictures()`、`im_paste.remove_watermark()` | 業種の核の頁を足し、使わない頁を消す。各頁の見本の表・画像は `clear_body()` か `remove()` で消してから貼る。報酬体系頁は消さない |
+| 4 | テンプレートから頁構成を作る | `im_builder.open_template()` `keep_slides()` `duplicate_slide()` `strip_red_banners()` `fix_broken_pictures()`、`im_paste.remove_watermark()` | 業種の核の頁を足し、使わない頁を消す。各頁の見本の表・画像は `clear_body()` か `remove()` で消してから貼る。報酬体系頁は消さない。LP型頁はテンプレ11を複製して `lp_frame()` から組む（`im-lp-pages.md`） |
 | 5 | **表はマスターの貼付範囲を貼る** | `im_paste.paste_range()`（公式マスターは fscale/hscale で縮める） | パワポに数字を打たない。リード文・Commentの数字もマスターから読む |
 | 6 | 文章を書く | `set_lead()`（2行以内）、テンプレートのComment枠に `fill_comment()`、図解は `im_builder` の部品 | ≪見出し≫＋・本文。「だから何なのか」を書く |
 | 7 | 描画して直す | `scripts/render_check.py` | 折返し・重なり・字幕3行・表のずれがなくなるまで繰り返す（通常3〜4周） |
@@ -208,7 +211,8 @@ print('変更スライド:', [i+1 for i, (x, y) in enumerate(zip(a.slides, b.sli
 |---|---|
 | `references/quality-checklist.md` | **概要書の納品前（全項目チェック）** |
 | `references/im-design.md` | **概要書に着手する前（必読）**：貼付範囲方式の手順・デザイン仕様・業種別のページ構成・公式マスターの運用（§7） |
-| `references/im-structure.md` | **概要書に着手する前（必読）**：テンプレートの頁構成・座標・ハウス部品・各ページで言うべきこと・写真 |
+| `references/im-structure.md` | **概要書に着手する前（必読）**：テンプレートの頁構成・座標・ハウス部品・各ページで言うべきこと・写真・人名の表記 |
+| `references/im-lp-pages.md` | **概要書に着手する前（必読）**：LP型頁（画像中心で優良企業として見せる頁）の型・部品・画像の扱い |
 | `references/master-sheets.md` | 案件マスターへ転記するとき／どのシートがどのページの原本かを知りたいとき |
 | `references/valuation.md` | 評価書に着手する前（評価方法の正本は `ma-valuation` スキル） |
 | `references/nonname.md` | ノンネームシートを作るとき |
@@ -217,12 +221,13 @@ print('変更スライド:', [i+1 for i, (x, y) in enumerate(zip(a.slides, b.sli
 | `references/hearing-list.md` | ヒアリング項目一覧を作るとき |
 | `references/pptx-ops.md` | パワポのスライド追加・削除・表の行数変更・図形描画をするとき |
 | `examples/tsuruoka_261027/` | 公式マスター方式の完成形のビルドスクリプトと、描画チェックで出た不具合と直し方 |
+| `examples/logitechno_261215/` | LP型頁5枚を入れた概要書のビルドスクリプト（Web画像の取得・出典管理、従業員のイニシャル表記を含む） |
 
 ## スクリプト（`scripts/`）
 
 | ファイル | 用途 |
 |---|---|
-| `im_builder.py` | テンプレートを開く・頁の取捨と複製・赤帯除去・壊れた画像参照の除去・頁枠（タイトル／字幕／セクション名）・ハウス部品（Commentボックス・カード・特徴バンド・ポイント帯・写真タイル・簡易グラフ） |
+| `im_builder.py` | テンプレートを開く・頁の取捨と複製・赤帯除去・壊れた画像参照の除去・頁枠（タイトル／字幕／セクション名）・ハウス部品（Commentボックス・カード・特徴バンド・ポイント帯・写真タイル・簡易グラフ）・LP型頁の部品（`lp_frame` `lp_head` `hero_band` `kpi_row` `timeline` `mini_bars` `service_cards` `case_cards` `lp_bar` `badge` `meaning_band` `fit_pic`） |
 | `im_paste.py` | マスターの貼付範囲をパワポの表として貼る（`paste_range`：非表示の行列を除外、テーマ色・表示形式を再現）、リード文・Comment・注記、`scrub_doc_props`（保存後にファイルのプロパティから個人名・前案件の見出し一覧を除去） |
 | `master_im_style.py` | マスターIM→シートの貼付範囲を鳥塚準拠の書式で組む、列幅定義の分解（`ungroup_cols`）と非表示（`hide_cols`）、行書式のコピー |
 | `inject_cache.py` | LibreOfficeで再計算した値を、書式を保ったまま元のマスターへ書き戻す |
@@ -233,7 +238,7 @@ print('変更スライド:', [i+1 for i, (x, y) in enumerate(zip(a.slides, b.sli
 | `pptx_table.py` | 既存の表を壊さずに編集（セル差し替え・列／行の追加・表の複製）と構造チェック `check_tables` |
 | `registry_parse.py` | 登記簿謄本PDFを一括解析（所有者・取得原因・地積・担保・共同担保目録） |
 | `render_check.py` | 全頁を描画して一覧画像を作る（目視チェック用） |
-| `im_builder.force_white_headers()` | 見出し帯・中扉・章名・図形スタイルの白文字（レイアウト継承／テーマ色bg1・lt1）を明示の白FFFFFFにする。`open_template`・`open_vr_template`・`open_nn_template` で自動実行。頁を足したあと保存直前にも呼ぶ |
+| `im_builder.force_white_headers()` | 見出し帯・中扉・章名・図形スタイルの白文字（レイアウト継承／テーマ色bg1・lt1）を明示の白FFFFFFにする。`open_template`・`open_vr_template`・`open_nn_template` で自動実行。頁を足したあと保存直前にも呼ぶ。図形自身の段落書式で黒を指定している見出し（「本件のご照会先」等）は触らない（2026/12修正。以前は白地に白文字で消えていた） |
 | `vr_prep.py` | 再計算後のマスターのVR→シート（修正BS・修正PL・修正SGA）の空行・未使用列を非表示にし、評価書に丸ごと貼れる形にする（`references/valuation.md`「評価書の作り方」） |
 | `check_confidential.py` | 買手向け資料への社内限情報の混入チェック |
 

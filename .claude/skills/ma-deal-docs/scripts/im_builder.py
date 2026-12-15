@@ -238,6 +238,13 @@ def force_white_headers(prs) -> int:
             c = fr.find(_q('a:schemeClr')) if fr is not None else None
             if c is None or c.get('val') not in ('lt1', 'bg1'):
                 continue
+            # 図形自身の段落書式（lstStyle の lvl1）で文字色を決めているものは、その色が優先されるので触らない。
+            # 例：「本件のご照会先」「本件に関する問い合わせ先」はスタイルが lt1 でも lvl1 が tx1（黒）。
+            # ここを白にすると白地に白文字で見出しが消える（2026/12 LogiTechnoService で発覚）
+            own = sp.find(_q('p:txBody') + '/' + _q('a:lstStyle') + '/' + _q('a:lvl1pPr') + '/' + _q('a:defRPr')
+                          + '/' + _q('a:solidFill'))
+            if own is not None and len(own) and own[0].get('val') not in ('FFFFFF', 'lt1', 'bg1'):
+                continue
             for r in sp.iter(_q('a:r')):
                 rp = r.find(_q('a:rPr'))
                 if rp is None:
@@ -831,6 +838,193 @@ def connector(slide, x, y, w, color=BLUE, thickness=0.024):
 
 
 # ----------------------------------------------------------------- 書式
+# ----------------------------------------------------------------- LP型頁（画像中心で「優良企業」として見せる頁）
+# 使い方と頁の型は references/im-lp-pages.md。実例は examples/logitechno_261215/（依頼者評価「凄く良い」2026/12）。
+SOFT  = RGBColor(0xF7, 0xF9, 0xFB)     # KPIタイル・交互行の地
+ICE   = RGBColor(0xEE, 0xF5, 0xFB)     # 画面・説明図の背景
+ACC_L = RGBColor(0xBF, 0xE6, 0xF7)     # 紺地の上の淡い水色（キャッチの上の一言・✓）
+BAR_L = RGBColor(0x9D, 0xC3, 0xE6)     # 棒グラフの過去期
+
+
+def lp_frame(slide, title, section):
+    """複製した頁を白紙に戻し、タイトルと右上の章名だけを残す（LP型頁の土台）。
+
+    テンプレートの「サービス概要・製品一例」（テンプレ11）などを duplicate_slide で複製してから呼ぶ。
+    """
+    import im_paste as _ip
+    sec = None
+    for sh in list(slide.shapes):
+        if sh.is_placeholder and sh.placeholder_format.idx == 0:
+            continue
+        if (not sh.is_placeholder and sh.has_text_frame and sh.top is not None and sh.top / 914400 < 0.5
+                and sh.left / 914400 > SECTION_POS[0] - 0.6):
+            sec = sh
+            continue
+        sh._element.getparent().remove(sh._element)
+    set_title(slide, title)
+    if sec is not None:
+        _ip.set_text(sec, section)          # 章名は書式（白・太字）を保って差し替える
+    else:
+        set_section(slide, section)
+    return slide
+
+
+def lp_head(slide, catch, lead, lead_size=10.5, y=0.98):
+    """LP型頁の見出し：キャッチ（18pt紺太字・1行）＋説明（1〜2行）。テンプレの字幕枠は使わない。"""
+    textbox(slide, L, y, CW, 0.40, catch, size=18, bold=True, color=NAVY)
+    return textbox(slide, L, y + 0.42, CW, 0.42, lead, size=lead_size, color=BODY, line_sp=1.1)
+
+
+def fit_pic(slide, path, x, y, w, h, bg=None, pad=0.06):
+    """説明図・システム画面・地図は**切らずに**枠内へ収める（photo_tile は中央トリミングなので図の文字が切れる）。
+
+    bg を渡すと枠を淡色で塗ってから pad だけ内側に置く。ファイルが無ければ何も描かず None。
+    """
+    if not path or not os.path.exists(path):
+        return None
+    if bg is not None:
+        rect(slide, x, y, w, h, fill=bg)
+        x, y, w, h = x + pad, y + pad, w - pad * 2, h - pad * 2
+    from PIL import Image as _Im
+    iw, ih = _Im.open(path).size
+    r = min(w / iw, h / ih)
+    pw, ph = iw * r, ih * r
+    return slide.shapes.add_picture(path, Inches(x + (w - pw) / 2), Inches(y + (h - ph) / 2), Inches(pw), Inches(ph))
+
+
+def hero_band(slide, photo, kicker, lines, sub, x=L, y=0.98, w=CW, h=2.58, photo_w=4.90):
+    """LP型頁の冒頭の帯：左＝紺地にキャッチ（30pt白・1〜2行）、右＝写真（中央トリミング）、下に青の細線。"""
+    rect(slide, x, y, w, h, fill=NAVY)
+    photo_tile(slide, photo, x + w - photo_w, y, photo_w, h, line=None)
+    rect(slide, x, y + h, w, 0.06, fill=BLUE)
+    tw = w - photo_w - 0.55
+    textbox(slide, x + 0.36, y + 0.18, tw, 0.30, kicker, size=12.5, bold=True, color=ACC_L)
+    for i, ln in enumerate(lines):
+        textbox(slide, x + 0.36, y + 0.52 + i * 0.60, tw, 0.62, ln, size=30, bold=True, color=WHITE)
+    textbox(slide, x + 0.36, y + 1.88, tw, 0.55, sub, size=10, color=ACC_L, line_sp=1.15)
+
+
+def kpi_tile(slide, x, y, w, h, big, unit, label, big_size=30):
+    """数字で語るタイル：大きな数字（Arial紺太字）＋単位＋下にラベル。上辺に青の細線。"""
+    rect(slide, x, y, w, h, fill=SOFT, line=GREY)
+    rect(slide, x, y, w, 0.06, fill=BLUE)
+    textbox(slide, x + 0.10, y + 0.12, w / 2 + 0.05, 0.55, big, size=big_size, bold=True, color=NAVY,
+            align=PP_ALIGN.RIGHT, font=NUM)
+    textbox(slide, x + w / 2 + 0.20, y + 0.36, w / 2 - 0.25, 0.30, unit, size=12, bold=True, color=NAVY)
+    textbox(slide, x + 0.05, y + h - 0.32, w - 0.10, 0.24, label, size=8.5, color=NOTE, align=PP_ALIGN.CENTER)
+
+
+def kpi_row(slide, y, items, x=L, w=CW, h=1.05, gap=0.15, big_size=32):
+    """kpi_tile を横に並べる。items: [(数字, 単位, ラベル), …]（3〜4個）。数字はマスターから読む。"""
+    kw = (w - gap * (len(items) - 1)) / len(items)
+    for i, (big, unit, lab) in enumerate(items):
+        kpi_tile(slide, x + i * (kw + gap), y, kw, h, big, unit, lab, big_size=big_size)
+
+
+def badge(slide, x, y, d, text, fill=BLUE, size=12):
+    """丸い番号バッジ（01・02…、研究会の回数など）。"""
+    rect(slide, x, y, d, d, fill=fill, line=WHITE, lw=1.5, shape=MSO_SHAPE.OVAL)
+    textbox(slide, x, y + d / 2 - 0.15, d, 0.30, text, size=size, bold=True, color=WHITE,
+            align=PP_ALIGN.CENTER, font=NUM)
+
+
+def lp_bar(slide, x, y, w, text, sub=None, h=0.40, size=13):
+    """パネルの見出し帯（紺地・白文字）。sub は右寄せの補足（淡い水色）。"""
+    rect(slide, x, y, w, h, fill=NAVY)
+    textbox(slide, x + 0.15, y + 0.04, w * 0.6, h - 0.08, text, size=size, bold=True, color=WHITE,
+            anchor=MSO_ANCHOR.MIDDLE)
+    if sub:
+        textbox(slide, x + w * 0.35, y + 0.10, w * 0.65 - 0.12, h - 0.16, sub, size=9, color=ACC_L,
+                align=PP_ALIGN.RIGHT)
+
+
+def timeline(slide, x, y, w, items, title=None, planned_last=False):
+    """沿革の年表（横一列）。items: [(年月, ラベル), …]。ラベルは改行で2行まで。
+
+    planned_last=True で最後の点を白抜きにし「（予定）」を付ける。y はタイトルの上端（title なしでも同じ基準）。
+    """
+    if title:
+        textbox(slide, x, y, w, 0.28, title, size=11, bold=True, color=NAVY)
+    step = w / len(items)
+    rect(slide, x + step / 2, y + 0.66, step * (len(items) - 1), 0.03, fill=PALE)
+    for i, (d, lab) in enumerate(items):
+        cx = x + step * (i + 0.5)
+        last = planned_last and i == len(items) - 1
+        textbox(slide, cx - 0.45, y + 0.32, 0.9, 0.22, d, size=9, bold=True, color=NAVY,
+                align=PP_ALIGN.CENTER, font=NUM)
+        rect(slide, cx - 0.11, y + 0.56, 0.22, 0.22, fill=WHITE if last else BLUE, line=BLUE, lw=1.5,
+             shape=MSO_SHAPE.OVAL)
+        textbox(slide, cx - 0.48, y + 0.86, 0.96, 0.45, lab + ('（予定）' if last else ''), size=8,
+                color=BODY, align=PP_ALIGN.CENTER, line_sp=1.05)
+
+
+def mini_bars(slide, x, y, w, labels, values, title=None, sub_values=None, sub_label='EBITDA*',
+              fmt=lambda v: f'{v / 1e6:,.1f}', h=0.78, bw=0.62):
+    """業績の推移を図形の棒で示す（直近期は紺、過去期は淡青）。sub_values は棒の右に小さく添える（調整後EBITDA等）。
+
+    値はマスターから読んだ円単位を渡し、fmt で百万円表示にする。y はタイトルの上端。
+    """
+    if title:
+        textbox(slide, x, y, w, 0.28, title, size=11, bold=True, color=NAVY)
+    base, step = y + 1.36, w / len(values)
+    top = max(values) or 1
+    for i, (lab, val) in enumerate(zip(labels, values)):
+        bx = x + 0.15 + i * step
+        bh = h * max(val, 0) / top
+        rect(slide, bx, base - bh, bw, bh, fill=NAVY if i == len(values) - 1 else BAR_L)
+        textbox(slide, bx - 0.3, base - bh - 0.24, bw + 0.6, 0.22, fmt(val), size=10, bold=True, color=NAVY,
+                align=PP_ALIGN.CENTER, font=NUM)
+        textbox(slide, bx - 0.3, base + 0.03, bw + 0.6, 0.2, lab, size=8, color=NOTE, align=PP_ALIGN.CENTER)
+        if sub_values is not None:
+            textbox(slide, bx + bw + 0.02, base - 0.30, 0.75, 0.3, f'{sub_label}\n{fmt(sub_values[i])}', size=7.5,
+                    bold=True, color=BLUE, line_sp=1.0)
+    rect(slide, x, base, w, 0.012, fill=NOTE)
+
+
+def service_cards(slide, y, cards, h=4.02, photo_h=1.78, x=L, w=CW, gap=0.12):
+    """事業・サービスのカード（上＝写真か図、番号バッジ、見出し、売上等の一言、説明）。cards: [(画像, 見出し, 一言, 説明)]
+
+    画像が .png（図・画面）なら fit_pic で切らずに収め、写真（.jpg）なら photo_tile で枠いっぱいに置く。
+    """
+    cw = (w - gap * (len(cards) - 1)) / len(cards)
+    for i, (img, head, sub, body) in enumerate(cards):
+        cx = x + i * (cw + gap)
+        rect(slide, cx, y, cw, h, fill=WHITE, line=GREY)
+        if img and img.lower().endswith('.png'):
+            fit_pic(slide, img, cx, y, cw, photo_h, bg=ICE, pad=0.10)
+        else:
+            photo_tile(slide, img, cx, y, cw, photo_h, line=None)
+        badge(slide, cx + 0.14, y + photo_h - 0.25, 0.50, f'{i + 1:02d}', size=13)
+        textbox(slide, cx + 0.14, y + photo_h + 0.34, cw - 0.28, 0.30, head, size=12, bold=True, color=NAVY)
+        textbox(slide, cx + 0.14, y + photo_h + 0.66, cw - 0.28, 0.24, sub, size=9, bold=True, color=BLUE)
+        textbox(slide, cx + 0.14, y + photo_h + 0.96, cw - 0.28, h - photo_h - 1.02, body, size=9, color=BODY,
+                line_sp=1.15)
+
+
+def case_cards(slide, y, cases, h=1.92, x=L, w=CW, gap=0.15):
+    """実績・事例のカード（CASE 1〜3）。cases: [(見出し, 相手先｜時期, 本文)]。数字は出典を注記に書く。"""
+    cw = (w - gap * (len(cases) - 1)) / len(cases)
+    for i, (head, sub, body) in enumerate(cases):
+        cx = x + i * (cw + gap)
+        rect(slide, cx, y, cw, h, fill=WHITE, line=GREY)
+        rect(slide, cx, y, 0.06, h, fill=BLUE)
+        textbox(slide, cx + 0.18, y + 0.08, 1.2, 0.2, f'CASE {i + 1}', size=9, bold=True, color=BLUE, font=NUM)
+        textbox(slide, cx + 0.18, y + 0.28, cw - 0.3, 0.28, head, size=11.5, bold=True, color=NAVY)
+        textbox(slide, cx + 0.18, y + 0.56, cw - 0.3, 0.22, sub, size=8.5, color=NOTE)
+        textbox(slide, cx + 0.18, y + 0.82, cw - 0.32, h - 0.87, body, size=8.8, color=BODY, line_sp=1.12)
+
+
+def meaning_band(slide, y, items, head='買手にとっての意味（弊社の評価）', h=1.10, x=L, w=CW):
+    """頁の結論帯（紺地）：✓＋買手から見た価値を2〜3点。見出しに「弊社の評価」と明記し事実と区別する。"""
+    rect(slide, x, y, w, h, fill=NAVY)
+    textbox(slide, x + 0.21, y + 0.10, 5.0, 0.28, head, size=11, bold=True, color=ACC_L)
+    mw = (w - 0.42) / len(items)
+    for i, t in enumerate(items):
+        ix = x + 0.21 + i * mw
+        textbox(slide, ix, y + 0.40, 0.3, 0.5, '✓', size=15, bold=True, color=ACC_L)
+        textbox(slide, ix + 0.30, y + 0.44, mw - 0.42, h - 0.50, t, size=10, bold=True, color=WHITE, line_sp=1.1)
+
+
 def fmt(v, dash='－'):
     """数値を 1,234 / △1,234 形式へ。None は dash。"""
     if v is None:
