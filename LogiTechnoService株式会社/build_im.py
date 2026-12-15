@@ -2,7 +2,7 @@
 
 - テンプレート：.claude/skills/ma-deal-docs/assets/im_template.pptx（36頁）を複製し、使う頁を残して転用・複製する
 - 表はすべて案件マスター（IM→シート）の貼付範囲を paste_range で貼る。リード文・Commentの数字もマスターから読む
-- 画像中心の頁（LP型）を5頁入れる：海上コンテナ物流の「場」をつくる会社／事業の全体像／デポ・CRUコンサルティング／
+- 画像中心の頁（LP型）を5頁入れる（部品は im_builder の lp_frame・hero_band・kpi_row・service_cards・case_cards・meaning_band 等）：海上コンテナ物流の「場」をつくる会社／事業の全体像／デポ・CRUコンサルティング／
   物流DX／情報発信と業界ネットワーク。写真・図は対象会社の公開サイトから取得（写真/README.md）
 - 内部限情報（他社仲介・紹介者・希望手取額・株式買戻しの条件・買手候補の制限・社内メモ）は書かない。
   check_confidential.py に禁止語を渡して検査する
@@ -22,7 +22,6 @@ from im_paste import (clone, comment, fill_comment, note, paste_range, place, ra
                       remove_null_pics, remove_watermark, remove_yellow, scrub_doc_props, set_box, set_lead,
                       set_text, shape_by_id)
 from openpyxl import load_workbook  # noqa: E402
-from PIL import Image  # noqa: E402
 from pptx.chart.data import CategoryChartData  # noqa: E402
 from pptx.dml.color import RGBColor  # noqa: E402
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION  # noqa: E402
@@ -67,8 +66,7 @@ soc = f"{v('修正PL', 'F67') * 100:.0f}%"
 assert PH('C28') and PH('C29') and PH('C30'), 'PLハイライトの調整後EBITDAが修正PLと一致しない'
 assert BH('C23') == 1 and BH('C24') == 1, 'BSハイライトの合計が決算書と一致しない'
 
-ACC_L = RGBColor(0xBF, 0xE6, 0xF7)        # 紺地の上の淡い水色
-SOFT = RGBColor(0xF7, 0xF9, 0xFB)
+ACC_L, SOFT = ib.ACC_L, ib.SOFT          # LP型頁の色（im_builder）
 
 
 def T(s, x, y, w, h, text, size, color=ib.BODY, bold=False, align=PP_ALIGN.LEFT, font=ib.JP,
@@ -93,55 +91,8 @@ def drop_pics(s):
             sh._element.getparent().remove(sh._element)
 
 
-def section(s, text):
-    for sh in s.shapes:
-        if sh.name == 'タイトル 1' and not sh.is_placeholder:
-            set_text(sh, text)
-
-
 def title(s, text):
     assert ib.set_title(s, text) is not None
-
-
-def fit_pic(s, path, x, y, w, h):
-    """図（説明図・画面）は切らずに枠内へ収める。"""
-    iw, ih = Image.open(path).size
-    r = min(w / iw, h / ih)
-    pw, ph_ = iw * r, ih * r
-    return s.shapes.add_picture(path, Inches(x + (w - pw) / 2), Inches(y + (h - ph_) / 2), Inches(pw), Inches(ph_))
-
-
-def lp_frame(s, ttl, sec):
-    """複製した頁を白紙に戻す（タイトル・章名だけ残す）。"""
-    for sh in list(s.shapes):
-        keep = (sh.is_placeholder and sh.placeholder_format.idx == 0) or sh.name == 'タイトル 1'
-        if not keep:
-            sh._element.getparent().remove(sh._element)
-    title(s, ttl)
-    section(s, sec)
-
-
-def badge(s, x, y, d, text, fill=ib.BLUE, size=12):
-    ib.rect(s, x, y, d, d, fill=fill, line=ib.WHITE, lw=1.5, shape=MSO_SHAPE.OVAL)
-    T(s, x, y + d / 2 - 0.15, d, 0.30, text, size, ib.WHITE, True, PP_ALIGN.CENTER, font=ib.NUM)
-
-
-def kpi(s, x, y, w, h, big, unit, label, big_size=30):
-    ib.rect(s, x, y, w, h, fill=SOFT, line=ib.GREY)
-    ib.rect(s, x, y, w, 0.06, fill=ib.BLUE)
-    T(s, x + 0.10, y + 0.12, w / 2 + 0.05, 0.55, big, big_size, ib.NAVY, True, PP_ALIGN.RIGHT, font=ib.NUM)
-    T(s, x + w / 2 + 0.20, y + 0.36, w / 2 - 0.25, 0.30, unit, 12, ib.NAVY, True)
-    T(s, x + 0.05, y + h - 0.32, w - 0.10, 0.24, label, 8.5, ib.NOTE, False, PP_ALIGN.CENTER)
-
-
-def meaning_band(s, y, items, head='買手にとっての意味（弊社の評価）', h=1.10):
-    ib.rect(s, 0.34, y, 11.01, h, fill=ib.NAVY)
-    T(s, 0.55, y + 0.10, 5.0, 0.28, head, 11, ACC_L, True)
-    mw = (11.01 - 0.42) / len(items)
-    for i, t_ in enumerate(items):
-        x = 0.55 + i * mw
-        T(s, x, y + 0.40, 0.3, 0.5, '✓', 15, ACC_L, True)
-        T(s, x + 0.30, y + 0.44, mw - 0.42, h - 0.50, t_, 10, ib.WHITE, True, line_sp=1.1)
 
 
 def band(sh, head, body):
@@ -226,48 +177,17 @@ fill_comment(body_, POINTS, body=9, head=10, after=2)
 
 # ================================================================ LP① 海上コンテナ物流の「場」をつくる会社
 s = S_HERO
-lp_frame(s, '海上コンテナ物流の「場」をつくる会社', 'エグゼクティブサマリー')
-ib.rect(s, 0.34, 0.98, 11.01, 2.58, fill=ib.NAVY)
-ib.photo_tile(s, os.path.join(PHOTO, 'hero_ship.jpg'), 6.45, 0.98, 4.90, 2.58, line=None)
-ib.rect(s, 0.34, 3.56, 11.01, 0.06, fill=ib.BLUE)
-T(s, 0.70, 1.16, 5.5, 0.30, '海上コンテナ物流のプロデューサー', 12.5, ACC_L, True)
-T(s, 0.70, 1.50, 5.7, 0.62, '港と内陸を、', 30, ib.WHITE, True)
-T(s, 0.70, 2.10, 5.7, 0.62, '企業と企業を、つなぐ。', 30, ib.WHITE, True)
-T(s, 0.70, 2.86, 5.6, 0.55, '貨物利用運送 × コンテナデポ・CRUコンサルティング × 物流DX\n'
-  '東京港を拠点に、各地の港・内陸デポ・荷主・運送会社を結ぶ', 10, ACC_L, line_sp=1.15)
-KPI = [(str(n_partner), '社以上', '協力会社（海上コンテナの実運送）'),
-       (str(n_cust), '社', '利用運送の得意先（2026年6月期）'),
-       (str(n_depot), '拠点', '提携コンテナデポ（山梨・愛知・千葉・兵庫）'),
-       (str(n_lm), '社', '「ロジマネ」導入企業（2026年12月）')]
-kw = (11.01 - 0.15 * 3) / 4
-for i, (big, unit, lab) in enumerate(KPI):
-    kpi(s, 0.34 + i * (kw + 0.15), 3.80, kw, 1.05, big, unit, lab, big_size=32)
-# 設立からの歩み
-T(s, 0.34, 5.04, 6.5, 0.28, '設立から3年半の歩み', 11, ib.NAVY, True)
-MS = [('2023.7', '設立'), ('2023.11', '利用運送の登録\nICD開設を支援'), ('2024.12', '名古屋の新CY\nの運営に協力'),
-      ('2025.4', '「ロジマネ」\n提供開始'), ('2026.2', '「海コン\nマッチング」'), ('2026.10', 'マッチング\n有料化'),
-      ('2027.1', f'第{n_ken + 1}回\n研究会')]
-step = 6.4 / len(MS)
-ib.rect(s, 0.34 + step / 2, 5.70, step * (len(MS) - 1), 0.03, fill=ib.PALE)
-for i, (d, lab) in enumerate(MS):
-    cx = 0.34 + step * (i + 0.5)
-    T(s, cx - 0.45, 5.36, 0.9, 0.22, d, 9, ib.NAVY, True, PP_ALIGN.CENTER, font=ib.NUM)
-    last = i == len(MS) - 1
-    ib.rect(s, cx - 0.11, 5.60, 0.22, 0.22, fill=ib.WHITE if last else ib.BLUE, line=ib.BLUE, lw=1.5,
-            shape=MSO_SHAPE.OVAL)
-    T(s, cx - 0.48, 5.90, 0.96, 0.45, lab + ('（予定）' if last else ''), 8, ib.BODY, False, PP_ALIGN.CENTER, line_sp=1.05)
-# 業績の推移（百万円）
-X2 = 7.15
-T(s, X2, 5.04, 4.2, 0.28, '業績の推移（百万円）', 11, ib.NAVY, True)
-base, hmax, bw = 6.40, 0.78, 0.62
-for i, (lab, sv_, ev_) in enumerate(zip(['24年6月期', '25年6月期', '26年6月期'], sales, ebitda_adj)):
-    x = X2 + 0.15 + i * 1.40
-    h = hmax * sv_ / max(sales)
-    ib.rect(s, x, base - h, bw, h, fill=ib.NAVY if i == 2 else RGBColor(0x9D, 0xC3, 0xE6))
-    T(s, x - 0.3, base - h - 0.24, bw + 0.6, 0.22, M(sv_), 10, ib.NAVY, True, PP_ALIGN.CENTER, font=ib.NUM)
-    T(s, x - 0.3, base + 0.03, bw + 0.6, 0.2, lab, 8, ib.NOTE, False, PP_ALIGN.CENTER)
-    T(s, x + bw + 0.02, base - 0.30, 0.75, 0.3, f'EBITDA*\n{M(ev_)}', 7.5, ib.BLUE, True, line_sp=1.0)
-ib.rect(s, X2, base, 4.2, 0.012, fill=ib.NOTE)
+ib.lp_frame(s, '海上コンテナ物流の「場」をつくる会社', 'エグゼクティブサマリー')
+ib.hero_band(s, os.path.join(PHOTO, 'hero_ship.jpg'), '海上コンテナ物流のプロデューサー', ['港と内陸を、', '企業と企業を、つなぐ。'],
+             '貨物利用運送 × コンテナデポ・CRUコンサルティング × 物流DX\n東京港を拠点に、各地の港・内陸デポ・荷主・運送会社を結ぶ')
+ib.kpi_row(s, 3.80, [(str(n_partner), '社以上', '協力会社（海上コンテナの実運送）'),
+                     (str(n_cust), '社', '利用運送の得意先（2026年6月期）'),
+                     (str(n_depot), '拠点', '提携コンテナデポ（山梨・愛知・千葉・兵庫）'),
+                     (str(n_lm), '社', '「ロジマネ」導入企業（2026年12月）')])
+ib.timeline(s, 0.34, 5.04, 6.4, [('2023.7', '設立'), ('2023.11', '利用運送の登録\nICD開設を支援'), ('2024.12', '名古屋の新CY\nの運営に協力'),
+                                 ('2025.4', '「ロジマネ」\n提供開始'), ('2026.2', '「海コン\nマッチング」'), ('2026.10', 'マッチング\n有料化'),
+                                 ('2027.1', f'第{n_ken + 1}回\n研究会')], title='設立から3年半の歩み', planned_last=True)
+ib.mini_bars(s, 7.15, 5.04, 4.2, ['24年6月期', '25年6月期', '26年6月期'], sales, title='業績の推移（百万円）', sub_values=ebitda_adj)
 note(s, 0.34, 6.78, 11.0, [
     '※数値は案件マスター（決算書、利用運送事業 管理表、システム収支管理表、会社HP）。*調整後EBITDA（役員報酬・人件費・スポット売上を調整。'
     '財務ハイライト参照）。写真は対象会社HPより。',
@@ -275,10 +195,9 @@ note(s, 0.34, 6.78, 11.0, [
 
 # ================================================================ LP② 事業の全体像（4つの事業）
 s = S_BIZ
-lp_frame(s, '事業の全体像', 'エグゼクティブサマリー')
-T(s, 0.34, 0.98, 11.0, 0.40, '4つの事業で、海上コンテナ物流をワンストップで支える', 18, ib.NAVY, True)
-T(s, 0.34, 1.40, 11.0, 0.26, '運送の手配だけでなく、コンテナが集まる「場」の企画と、現場の業務を効率化するシステムまで提供する。'
-  'コンサル・システムの顧客が利用運送の協力会社にもなるなど、事業同士で顧客がつながっている。', 10.5, ib.BODY)
+ib.lp_frame(s, '事業の全体像', 'エグゼクティブサマリー')
+ib.lp_head(s, '4つの事業で、海上コンテナ物流をワンストップで支える', '運送の手配だけでなく、コンテナが集まる「場」の企画と、現場の業務を効率化するシステムまで提供する。'
+  'コンサル・システムの顧客が利用運送の協力会社にもなるなど、事業同士で顧客がつながっている。')
 CARDS = [
     ('port_trucks.jpg', '貨物利用運送',
      f'売上高 {M(SEG("E7"))}百万円（構成比{P(SEG("F7"))}）',
@@ -297,20 +216,8 @@ CARDS = [
      '人材の確保が難しい運送会社に、顧問契約で営業・業務・損益管理を支援。コンテナ・重機・リーチスタッカー・'
      '土地倉庫等の販売紹介や人材紹介も行う。'),
 ]
-cw_, gap = (11.01 - 0.12 * 3) / 4, 0.12
-for i, (ph_, head, sub, body) in enumerate(CARDS):
-    x = 0.34 + i * (cw_ + gap)
-    ib.rect(s, x, 1.80, cw_, 4.02, fill=ib.WHITE, line=ib.GREY)
-    if ph_.endswith('.png'):
-        ib.rect(s, x, 1.80, cw_, 1.78, fill=RGBColor(0xEE, 0xF5, 0xFB))
-        fit_pic(s, os.path.join(PHOTO, ph_), x + 0.12, 1.86, cw_ - 0.24, 1.66)
-    else:
-        ib.photo_tile(s, os.path.join(PHOTO, ph_), x, 1.80, cw_, 1.78, line=None)
-    badge(s, x + 0.14, 3.33, 0.50, f'{i + 1:02d}', size=13)
-    T(s, x + 0.14, 3.92, cw_ - 0.28, 0.30, head, 12, ib.NAVY, True)
-    T(s, x + 0.14, 4.24, cw_ - 0.28, 0.24, sub, 9, ib.BLUE, True)
-    ib.textbox(s, x + 0.14, 4.54, cw_ - 0.28, 1.22, body, size=9, color=ib.BODY, line_sp=1.15)
-meaning_band(s, 5.98, [f'海上コンテナの実運送網（協力会社{n_partner}社以上）と得意先{n_cust}社を一度に獲得できる',
+ib.service_cards(s, 1.80, [(os.path.join(PHOTO, c[0]), *c[1:]) for c in CARDS])
+ib.meaning_band(s, 5.98, [f'海上コンテナの実運送網（協力会社{n_partner}社以上）と得意先{n_cust}社を一度に獲得できる',
                        'デポ開設・CRUの企画力で、荷主・港運会社への提案の幅が広がる',
                        '自社開発のDXツールで、運送会社の業務効率化と継続課金の収入源を得られる'])
 note(s, 0.34, 7.18, 11.0, ['※売上高は2026年6月期（会計ベース、事業別売上高参照）。写真・図は対象会社HP・サービスサイトより。'
@@ -417,14 +324,12 @@ set_text(shape_by_id(s, 26), ['収益を配分', '契約内容は要確認'])
 
 # ================================================================ LP③ コンテナデポ・CRUコンサルティング
 s = S_DEPOT
-lp_frame(s, 'コンテナデポ・CRUコンサルティング', '事業概要')
-T(s, 0.34, 0.98, 11.0, 0.40, 'コンテナが滞らない「場」を、企画から開設・運営まで', 18, ib.NAVY, True)
-T(s, 0.34, 1.40, 11.0, 0.42, '港湾の混雑・空コンテナの回送・ドライバー不足という海上コンテナ物流の課題に、内陸のコンテナデポ（ICD）と'
-  'CRUの仕組みで応える。代表者によれば、デポの企画・開設を支援する会社は国内でほかに聞かない。', 10, ib.BODY, line_sp=1.1)
+ib.lp_frame(s, 'コンテナデポ・CRUコンサルティング', '事業概要')
+ib.lp_head(s, 'コンテナが滞らない「場」を、企画から開設・運営まで', '港湾の混雑・空コンテナの回送・ドライバー不足という海上コンテナ物流の課題に、内陸のコンテナデポ（ICD）と'
+  'CRUの仕組みで応える。代表者によれば、デポの企画・開設を支援する会社は国内でほかに聞かない。', lead_size=10)
 for x, ph_, cap in ((0.34, 'depot_map.png', f'提携デポ{n_depot}拠点（会社HPより）'),
                     (5.95, 'icd_flow.png', 'ICD中継ターミナルの仕組み（会社HPより）')):
-    ib.rect(s, x, 1.92, 5.40, 2.62, fill=RGBColor(0xEE, 0xF5, 0xFB))
-    fit_pic(s, os.path.join(PHOTO, ph_), x + 0.08, 1.98, 5.24, 2.50)
+    ib.fit_pic(s, os.path.join(PHOTO, ph_), x, 1.92, 5.40, 2.62, bg=ib.ICE, pad=0.07)
     T(s, x, 4.57, 5.4, 0.2, cap, 8, ib.NOTE)
 CASES = [
     ('ICD中継ターミナルの開設', '山梨県南アルプス市｜2023年11月開業',
@@ -437,44 +342,29 @@ CASES = [
      '運行・収支の分析と改善策の提案を受託。デポ開設後の運営や、協力会社・システム導入先としての取引につながる'
      '（協力会社の最大手はコンサル・ロジマネの顧客でもある）。'),
 ]
-cw3 = (11.01 - 0.15 * 2) / 3
-for i, (head, sub, body) in enumerate(CASES):
-    x = 0.34 + i * (cw3 + 0.15)
-    ib.rect(s, x, 4.86, cw3, 1.92, fill=ib.WHITE, line=ib.GREY)
-    ib.rect(s, x, 4.86, 0.06, 1.92, fill=ib.BLUE)
-    T(s, x + 0.18, 4.94, 1.2, 0.2, f'CASE {i + 1}', 9, ib.BLUE, True, font=ib.NUM)
-    T(s, x + 0.18, 5.14, cw3 - 0.3, 0.28, head, 11.5, ib.NAVY, True)
-    T(s, x + 0.18, 5.42, cw3 - 0.3, 0.22, sub, 8.5, ib.NOTE)
-    ib.textbox(s, x + 0.18, 5.68, cw3 - 0.32, 1.05, body, size=8.8, color=ib.BODY, line_sp=1.12)
+ib.case_cards(s, 4.86, CASES)
 note(s, 0.34, 6.88, 11.0, [
     f'※コンサルティング売上は{M(SEG("C8"))}→{M(SEG("D8"))}→{M(SEG("E8"))}百万円（営業支援・業務支援の顧問料を含む）。対応は代表者のみ（代表者の経歴と引継ぎを参照）。',
     '※出所：ICD中継ターミナル資料（2023年）、海事プレス（2024年12月24日付）、コンサルティング報告書。顧客の財務情報は記載しない。'], size=7.5)
 
 # ================================================================ LP④ 物流DX
 s = S_DX
-lp_frame(s, '物流DX｜ロジマネ・海コンマッチング', '事業概要')
-T(s, 0.34, 0.98, 11.0, 0.40, '中小運送会社のアナログ業務を、自社開発のシステムで変える', 18, ib.NAVY, True)
-T(s, 0.34, 1.40, 11.0, 0.26, '現場を知る当社が企画し、外部の開発会社と共同開発。導入後は月額課金で継続収入になる。', 10.5, ib.BODY)
+ib.lp_frame(s, '物流DX｜ロジマネ・海コンマッチング', '事業概要')
+ib.lp_head(s, '中小運送会社のアナログ業務を、自社開発のシステムで変える', '現場を知る当社が企画し、外部の開発会社と共同開発。導入後は月額課金で継続収入になる。')
 XL, XR, CW2 = 0.34, 5.95, 5.40
 for x, name, sub in ((XL, 'ロジマネ', '受注管理システム（2025年4月提供開始）'),
                      (XR, '海コンマッチング', 'マッチングサービス（2026年2月リリース）')):
-    ib.rect(s, x, 1.80, CW2, 0.42, fill=ib.NAVY)
-    T(s, x + 0.15, 1.85, 2.2, 0.32, name, 14, ib.WHITE, True, anchor=MSO_ANCHOR.MIDDLE)
-    T(s, x + 2.0, 1.90, CW2 - 2.1, 0.26, sub, 9, ACC_L, False, PP_ALIGN.RIGHT)
-for x in (XL, XR):
-    ib.rect(s, x, 2.22, CW2, 1.95, fill=RGBColor(0xEE, 0xF5, 0xFB))
-fit_pic(s, os.path.join(PHOTO, 'logimane_screen.png'), XL + 0.08, 2.28, 3.15, 1.83)       # 配車カレンダー画面
-fit_pic(s, os.path.join(PHOTO, 'logimane_62.png'), XL + 3.30, 2.32, CW2 - 3.40, 1.75)     # 導入効果（サイト掲載図）
-fit_pic(s, os.path.join(PHOTO, 'kaikon_ui.png'), XR + 0.1, 2.26, CW2 - 0.2, 1.87)
-kw2 = (CW2 - 0.12 * 2) / 3
-for i, (big, unit, lab) in enumerate([(str(n_lm), '社', '導入企業（2026年12月）'),
-                                      (f'{lm_cut * 100:.0f}', '%', '受注管理の工数削減'),
-                                      (K(lm_fee_now), '千円', '月額利用料（2026年12月）')]):
-    kpi(s, XL + i * (kw2 + 0.12), 4.30, kw2, 1.00, big, unit, lab, big_size=26)
-for i, (big, unit, lab) in enumerate([(str(n_km), '件', '登録数（2026年7月）'),
-                                      (str(n_km_paid), '件', '有料登録数（2026年10月）'),
-                                      ('6', 'か月', '登録後の無料期間')]):
-    kpi(s, XR + i * (kw2 + 0.12), 4.30, kw2, 1.00, big, unit, lab, big_size=26)
+    ib.lp_bar(s, x, 1.80, CW2, name, sub, h=0.42, size=14)
+ib.rect(s, XL, 2.22, CW2, 1.95, fill=ib.ICE)
+ib.fit_pic(s, os.path.join(PHOTO, 'logimane_screen.png'), XL + 0.08, 2.28, 3.15, 1.83)       # 配車カレンダー画面
+ib.fit_pic(s, os.path.join(PHOTO, 'logimane_62.png'), XL + 3.30, 2.32, CW2 - 3.40, 1.75)     # 導入効果（サイト掲載図）
+ib.fit_pic(s, os.path.join(PHOTO, 'kaikon_ui.png'), XR, 2.22, CW2, 1.95, bg=ib.ICE, pad=0.05)
+ib.kpi_row(s, 4.30, [(str(n_lm), '社', '導入企業（2026年12月）'),
+                     (f'{lm_cut * 100:.0f}', '%', '受注管理の工数削減'),
+                     (K(lm_fee_now), '千円', '月額利用料（2026年12月）')], x=XL, w=CW2, h=1.00, gap=0.12, big_size=26)
+ib.kpi_row(s, 4.30, [(str(n_km), '件', '登録数（2026年7月）'),
+                     (str(n_km_paid), '件', '有料登録数（2026年10月）'),
+                     ('6', 'か月', '登録後の無料期間')], x=XR, w=CW2, h=1.00, gap=0.12, big_size=26)
 ib.textbox(s, XL, 5.40, CW2, 0.85,
            f'受注・配車・請求を一元管理し、受注管理の工数を21.7時間→8.3時間に削減（当社調べ）。料金は月額{K(SV("C9"))}千円'
            f'（2アカウント）から＋初期費用。月額利用料は2026年1月の{K(lm_fee_jan)}千円から{K(lm_fee_now)}千円に増加。',
@@ -494,26 +384,23 @@ note(s, 0.34, 6.96, 11.0, [
 
 # ================================================================ LP⑤ 情報発信と業界ネットワーク
 s = S_NET
-lp_frame(s, '情報発信と業界ネットワーク', '事業概要')
-T(s, 0.34, 0.98, 11.0, 0.40, '「繋ぐ」をテーマに、物流業界の学びと出会いの場をつくる', 18, ib.NAVY, True)
-T(s, 0.34, 1.40, 11.0, 0.26, f'自社主催の「物流研究会」を{n_ken}回開催し、業界紙への掲載やセミナー登壇も重ねる。'
-  '荷主・運送会社・港運会社との接点が、コンサル・システムの営業の入口になっている。', 10.5, ib.BODY)
+ib.lp_frame(s, '情報発信と業界ネットワーク', '事業概要')
+ib.lp_head(s, '「繋ぐ」をテーマに、物流業界の学びと出会いの場をつくる', f'自社主催の「物流研究会」を{n_ken}回開催し、業界紙への掲載やセミナー登壇も重ねる。'
+  '荷主・運送会社・港運会社との接点が、コンサル・システムの営業の入口になっている。')
 # 左：物流研究会
-ib.rect(s, 0.34, 1.82, 5.40, 0.40, fill=ib.NAVY)
-T(s, 0.50, 1.86, 5.0, 0.32, '物流研究会（自社主催）', 13, ib.WHITE, True, anchor=MSO_ANCHOR.MIDDLE)
+ib.lp_bar(s, 0.34, 1.82, 5.40, '物流研究会（自社主催）')
 KEN = [(f'{n_ken - 1:02d}', '2026年7月', '第8回 物流研究会', '物流業界のニュースサイト（LNEWS・LOGISTICS TODAY）に掲載'),
        (f'{n_ken:02d}', '2026年9月', '第9回 物流研究会', '大学生と物流の課題をディスカッション。海事プレスに掲載、YouTubeで公開'),
        (f'{n_ken + 1:02d}', '2027年1月28日', '第10回 物流研究会（予定）', '会社HP・公式LINEで告知')]
 for i, (no, d, head, body) in enumerate(KEN):
     y = 2.34 + i * 1.02
     ib.rect(s, 0.34, y, 5.40, 0.92, fill=ib.WHITE, line=ib.GREY)
-    badge(s, 0.48, y + 0.17, 0.58, no, fill=ib.BLUE if i < 2 else ib.NOTE, size=14)
+    ib.badge(s, 0.48, y + 0.17, 0.58, no, fill=ib.BLUE if i < 2 else ib.NOTE, size=14)
     T(s, 1.22, y + 0.08, 2.5, 0.22, d, 9, ib.BLUE, True)
     T(s, 1.22, y + 0.30, 4.4, 0.26, head, 11, ib.NAVY, True)
     T(s, 1.22, y + 0.58, 4.4, 0.30, body, 8.8, ib.BODY)
 # 右：メディア・登壇・発信チャネル
-ib.rect(s, 5.95, 1.82, 5.40, 0.40, fill=ib.NAVY)
-T(s, 6.11, 1.86, 5.0, 0.32, 'メディア掲載・登壇・発信', 13, ib.WHITE, True, anchor=MSO_ANCHOR.MIDDLE)
+ib.lp_bar(s, 5.95, 1.82, 5.40, 'メディア掲載・登壇・発信')
 MEDIA = [('2024年4月', '海事新聞', '千葉県袖ケ浦市のコンテナデポ（内容は要確認）'),
          ('2024年12月', '海事プレス', '名古屋エリアの新コンテナヤードの運営協力'),
          ('2025年5月', '海事プレス', '受注管理システム「ロジマネ」の提供開始'),
@@ -532,7 +419,7 @@ for i, (nm, d) in enumerate(CH):
     ib.rect(s, x, 4.62, chw, 0.78, fill=ib.PALE, line=None)
     T(s, x, 4.70, chw, 0.28, nm, 11, ib.NAVY, True, PP_ALIGN.CENTER)
     T(s, x, 5.02, chw, 0.30, d, 8.5, ib.BODY, False, PP_ALIGN.CENTER)
-meaning_band(s, 5.66, ['荷主・運送会社・港運会社とのネットワークが、新規案件の入口になる',
+ib.meaning_band(s, 5.66, ['荷主・運送会社・港運会社とのネットワークが、新規案件の入口になる',
                        '業界紙への継続的な掲載で、中小の物流会社としては認知度が高い',
                        'CLO義務化で物流効率化に関心を持つ荷主へ、研究会を通じて接点を持てる'], h=1.06)
 note(s, 0.34, 6.84, 11.0, ['※出所：会社HPのニュース、海事プレス（2024年12月24日付・2025年5月22日付ほか）、売主様資料。研究会の第1〜7回の開催時期は要確認。'
@@ -883,12 +770,6 @@ for i, (st, per, body) in enumerate(STEPS):
 
 # ================================================================ 保存・後処理
 ib.force_white_headers(prs)
-for sl in prs.slides:            # force_white_headers が白にしてしまう「本件のご照会先」（白地の見出し）を黒に戻す
-    for sh in sl.shapes:
-        if sh.has_text_frame and sh.text_frame.text.strip() == '本件のご照会先':
-            for p in sh.text_frame.paragraphs:
-                for r in p.runs:
-                    r.font.color.rgb = RGBColor(0, 0, 0)
 prs.save(OUT)
 scrub_doc_props(OUT, title='企業概要書')
 print('saved', OUT, len(prs.slides))

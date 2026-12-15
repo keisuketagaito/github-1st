@@ -231,13 +231,6 @@ bullets(sid(s, 8), [
     '主ケースの前提を変えた場合の株式価値への影響の目安（＋＝上振れ要因、△＝下振れ要因）。DDの結果や買手との協議により前提が変わる可能性がある。',
     '役員退職慰労金・正常運転資本・代表者への依存は買手の考え方により影響額が大きく異なるため、金額を示していない。'], size=9.5)
 
-from pptx.dml.color import RGBColor  # noqa: E402
-for sl in prs.slides:            # テンプレの「本件のご照会先」（白地の見出し）が白文字で見えないため黒に戻す
-    for sh in sl.shapes:
-        if sh.has_text_frame and sh.text_frame.text.strip() in ('本件のご照会先', '本件に関する問い合わせ先'):
-            for p_ in sh.text_frame.paragraphs:
-                for r in p_.runs:
-                    r.font.color.rgb = RGBColor(0, 0, 0)
 prs.save(OUT)
 ip.scrub_doc_props(OUT, title='株式価値評価書')
 print('saved', OUT, len(prs.slides))

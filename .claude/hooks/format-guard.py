@@ -49,6 +49,9 @@ IM_REMINDER = """\
    買手向け資料に載せない（`scripts/check_confidential.py` で検査）。
 9. 納品前に validate.py と全ページのレンダリング目視（`scripts/render_check.py`）を通し、
    表の折返し・注記との重なり・字幕3行化がないことを確認する。
+10. 画像中心で優良企業として見せるLP型頁を3〜5枚入れる（`references/im-lp-pages.md`、
+    部品は im_builder の lp_frame・hero_band・kpi_row・service_cards・case_cards・meaning_band 等）。
+11. 従業員の氏名はイニシャル（名・姓の順。田中花子→H.T）で表示する。伏せるのは従業員の氏名のみ。
 
 品質基準は鳥塚案件（水産養殖業／関西）と鶴岡中央青果案件（概要書261027）。テンプレートの穴を埋めるのではなく、
 その案件で何が論点になるかを考えて必要な頁を作ること。
