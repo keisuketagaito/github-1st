@@ -1,8 +1,8 @@
 """高塚商事 企業概要書：当社テンプレート（im_template.pptx）を複製し、案件マスターの貼付範囲を貼って作る。
 使い方: python build_im.py master.xlsx 出力.pptx
 """
-import sys, copy
-SK = '/root/.claude/plugins/synced/88fd3bc4-f86f-4f70-8539-650c944222ea_4f59f5da-cf81-4443-8419-ba745686a7ff/ma-deal-docs/skills/ma-deal-docs/scripts'
+import sys, os, copy
+SK = os.environ.get('MA_SKILL', '/home/user/github-1st/.claude/skills/ma-deal-docs/scripts')
 sys.path.insert(0, SK)
 import im_builder as ib
 from im_paste import *
@@ -11,15 +11,18 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION, XL_TICK_LABEL_POSITION
-from pptx.enum.shapes import MSO_CONNECTOR
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.enum.text import PP_ALIGN
 
 MASTER, OUT = sys.argv[1:3]
 wb = load_workbook(MASTER, data_only=True)
 v = lambda sh, a: wb[sh][a].value
-kk = lambda x: f'{x / 1000:,.0f}'.replace('-', '△')                 # 円→千円
-mm = lambda x: f'{x / 1e6:,.0f}'.replace('-', '△')                    # 円→百万円
-m1 = lambda x: f'{x / 1e6:,.1f}'.replace('-', '△')
-pc = lambda x: f'{x * 100:.1f}%'.replace('-', '△')
+from decimal import Decimal, ROUND_HALF_UP
+_r = lambda x, d=0: Decimal(str(x)).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP)   # Excelと同じ四捨五入
+kk = lambda x: f'{_r(x / 1000):,}'.replace('-', '△')                 # 円→千円
+mm = lambda x: f'{_r(x / 1e6):,}'.replace('-', '△')                   # 円→百万円
+m1 = lambda x: f'{_r(x / 1e6, 1):,}'.replace('-', '△')
+pc = lambda x: f'{_r(x * 100, 1)}%'.replace('-', '△')
 
 # ---------------------------------------------------------------- 主要数値（すべて案件マスターから）
 PH = 'PLハイライト'
@@ -52,6 +55,19 @@ T = {t: prs.slides[i] for i, t in enumerate(KEEP)}           # テンプレ頁�
 idx = lambda s: list(prs.slides).index(s)
 T['15b'] = ib.duplicate_slide(prs, idx(T[15]), after=idx(T[15]))          # 主要外注先
 T['13b'] = ib.duplicate_slide(prs, idx(T[13]), after=idx(T[28]))          # 月次業績
+# LP型頁（画像中心で優良企業として見せる頁、references/im-lp-pages.md）：テンプレ11を複製して lp_frame から組む
+T['hero'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T[5]))         # 会社を一言で
+T['biz'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T['hero']))     # 事業の全体像
+T['site'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T[11]))        # 拠点と設備（T[11]＝事業の仕組みと実績）
+T['23b'] = ib.duplicate_slide(prs, idx(T[23]), after=idx(T[23]))         # リース・レンタル設備
+HERE = os.path.dirname(os.path.abspath(__file__))
+ICON = os.environ.get('MA_ICON', os.path.join(HERE, 'icons'))           # prep_icons.py の出力（Lucide、ISC）
+PHOTO = os.environ.get('MA_PHOTO', '/home/user/github-1st/株式会社高塚商事/写真')   # 売主提供の写真（受領後に置く）
+icn = lambda k, st='nv': f'{ICON}/{st}_{k}.png'
+pho = lambda name, k: (f'{PHOTO}/{name}' if os.path.exists(f'{PHOTO}/{name}') else icn(k, 'card'))
+KP = 'サービス指標'
+kp = lambda r: v(KP, f'C{r}')
+MID = RGBColor(0x15, 0x4A, 0x66)                                           # 紺地の上の一段明るい紺
 
 
 def drop_pics(s):
@@ -126,6 +142,78 @@ cmt(s, 6.95, 1.62, 4.40, max(yb, 6.6) - 1.62, [
 ], head='本件のポイント')
 note(s, 0.34, max(yb, 6.6) + 0.1, 10.9, ['※2026年7月取得の登記簿、2026年5月期の法人税申告書、株式贈与契約書、2026年10月受領の社員情報等による。'], size=7.5)
 
+# ---------------------------------------------------------------- LP① 会社を一言で（基本情報の直後）
+def icon_circle(s, k, x, y, d, fill=ib.WHITE, st='nv', line=None):
+    ib.rect(s, x, y, d, d, fill=fill, line=line, lw=1.25, shape=MSO_SHAPE.OVAL)
+    pad = d * 0.22
+    s.shapes.add_picture(icn(k, st), Inches(x + pad), Inches(y + pad), Inches(d - pad * 2), Inches(d - pad * 2))
+
+
+def flow_panel(s, x, y, w, h):
+    """ヒーロー帯の右側：写真が届くまでは「当社の受託範囲」を工程アイコンで見せる。"""
+    ib.rect(s, x, y, w, h, fill=MID)
+    ib.textbox(s, x + 0.25, y + 0.20, w - 0.5, 0.26, '成田事業所で一括して受託する工程', size=10.5, bold=True, color=ib.ACC_L)
+    steps = [('truck', '搬入'), ('pack', '梱包'), ('bond', '保税蔵置'), ('scan', '爆発物検査'), ('plane', '上屋へ搬出')]
+    d = 0.70; gap = (w - 0.5 - d * len(steps)) / (len(steps) - 1); cy = y + 0.72
+    for i, (k, lab) in enumerate(steps):
+        cx = x + 0.25 + i * (d + gap)
+        out = i in (0, 4)
+        if out:
+            icon_circle(s, k, cx, cy, d, fill=None, st='wh', line=ib.ACC_L)
+        else:
+            icon_circle(s, k, cx, cy, d)
+        ib.textbox(s, cx - 0.3, cy + d + 0.07, d + 0.6, 0.25, lab, size=9.5, bold=True,
+                   color=ib.ACC_L if out else ib.WHITE, align=PP_ALIGN.CENTER)
+        if i < len(steps) - 1:
+            ib.textbox(s, cx + d - 0.02, cy + d / 2 - 0.2, gap + 0.04, 0.36, '›', size=20, bold=True, color=ib.ACC_L,
+                       align=PP_ALIGN.CENTER)
+    x1 = x + 0.25 + (d + gap); x2 = x + 0.25 + 3 * (d + gap) + d
+    ib.rect(s, x1, cy + d + 0.40, x2 - x1, 0.035, fill=ib.ACC_L)
+    ib.textbox(s, x1, cy + d + 0.46, x2 - x1, 0.24, '当社の受託範囲（梱包～検査）', size=8.5, color=ib.ACC_L,
+               align=PP_ALIGN.CENTER)
+
+
+s = T['hero']
+ib.lp_frame(s, '成田の輸出航空貨物を「梱包×保税」で支える会社', 'エグゼクティブサマリー')
+SUB = ('輸出航空貨物の梱包 × 保税蔵置場の運営 × 顧客構内での梱包請負\n'
+       '成田エアポート物流ビジネスセンターを拠点に、フォワーダーの輸出を支える')
+ib.hero_band(s, f'{PHOTO}/hero.jpg', '成田空港エリアの輸出航空貨物ソリューション', ['梱包から保税まで、', '一拠点で完結する。'], SUB)
+if not os.path.exists(f'{PHOTO}/hero.jpg'):
+    flow_panel(s, ib.L + ib.CW - 4.90, 0.98, 4.90, 2.58)
+ib.kpi_row(s, 3.80, [(f'{kp(5):.0f}', '年', f'業歴（{kp(4)}年設立）'),
+                     (f'{kp(6):,.0f}', '㎡', '保税蔵置場（倉庫・2026年5月）'),
+                     (f'{kp(10):.0f}', '名', f'役職員（平均勤続{kp(11):.1f}年・2026年10月）'),
+                     ('2030', '年11月', '保税蔵置場の許可期限（東京税関長）')])
+ib.timeline(s, 0.34, 5.04, 6.4, [('1990.5', '設立'), ('2013.6', '段ボール\n裁断機を導入'), ('2022.9', 'DHLと\n基本契約'),
+                                  ('2024.8', '成田へ\n本店移転'), ('2024.12', '保税蔵置場\nの許可取得'), ('2025.6', 'DHL新千歳\nの事務受託'),
+                                  ('2026.5', '倉庫契約\n（～2029.4）')], title='設立から36年の歩み')
+ib.mini_bars(s, 7.15, 5.04, 4.2, ['24/5期', '25/5期', '26/5期'], [S35, S36, S37], title='売上高の推移（百万円）')
+ib.textbox(s, 9.15, 5.07, 2.2, 0.26, f'26/5期は前期比＋{pc(S37 / S36 - 1)}', size=9, bold=True, color=ib.BLUE, align=PP_ALIGN.RIGHT)
+note(s, 0.34, 6.95, 11.0, ['※数値は案件マスター（サービス指標・PL）。倉庫面積は定期建物転貸借契約、許可期限は保税蔵置場許可書、従業員は2026年10月の社員情報による。',
+                           '※工程図は当社作成（アイコン：Lucide）。現場写真は売主様から受領後に掲載。'], size=7.5)
+
+# ---------------------------------------------------------------- LP② 事業の全体像
+s = T['biz']
+ib.lp_frame(s, '事業の全体像', 'エグゼクティブサマリー')
+ib.lp_head(s, '4つのサービスで、輸出航空貨物の「出荷前工程」を引き受ける',
+           '成田の自社倉庫での梱包を起点に、保税蔵置・爆発物検査、顧客構内での梱包請負、フォワーダーの事務作業受託へと業務を拡げてきた。'
+           '同じ顧客から複数の工程を受託でき、取引が深まりやすい。')
+seg = lambda r, c='H': v(SEG, f'{c}{r}')
+ib.service_cards(s, 1.95, [
+    (pho('svc_pack.jpg', 'pack'), '輸出航空貨物の梱包', f'梱包収入 {mm(seg(5))}百万円（{pc(seg(5, "I"))}）※',
+     '成田の倉庫で、段ボール裁断機による製品サイズに合わせた梱包、木枠梱包、ドライアイス保冷梱包に即日対応。\n\n主要顧客：航空集配サービス、DHL'),
+    (pho('svc_bond.jpg', 'bond'), '保税蔵置・爆発物検査', f'梱包外収入 {mm(seg(6))}百万円（{pc(seg(6, "I"))}）',
+     '2024年12月に東京税関長の許可を取得。輸出一般・冷凍冷蔵貨物の保税蔵置、爆発物検査、ラベリング、機材保管。\n\n主要顧客：鴻池運輸、DHL'),
+    (pho('svc_onsite.jpg', 'factory'), '顧客構内での梱包請負', '梱包収入に含む※',
+     '顧客の工場・倉庫内に従業員が常駐して梱包を請負（Littelfuse工場構内＝つくば事業所、丸全昭和運輸の倉庫内）。\n\n主要顧客：三徳運輸、Littelfuseジャパン'),
+    (pho('svc_office.jpg', 'office'), '業務請負・事務作業受託', f'その他収入 {mm(seg(7))}百万円（{pc(seg(7, "I"))}）',
+     'DHLの新千歳拠点での輸出入オペレーション事務（2025年6月～）、空港上屋での作業請負。\n\n主要顧客：DHL、国際空港上屋'),
+], h=3.78)
+ib.meaning_band(s, 5.86, ['梱包と保税を一拠点で担う体制（許可・設備・人材）を、ゼロから構築せずに得られる',
+                          'DHL・鴻池運輸・航空貨物代理店・大手物流会社との継続取引を引き継げる',
+                          '買手の貨物を取り込めば倉庫の稼働率を高め、賃料負担を吸収できる余地（仮説）'], h=1.08)
+note(s, 0.34, 7.02, 11.0, ['※売上高は26/5期（構成比）。構内梱包請負の売上は梱包収入に含み、区分別の内訳は要確認。「買手にとっての意味」は弊社の評価。カードの図は当社作成（写真は受領後に掲載）。'], size=7.5)
+
 # ---------------------------------------------------------------- 6 財務ハイライト（P/L）
 s = T[6]
 drop_pics(s)
@@ -177,11 +265,11 @@ fill_comment(shape_by_id(s, 7), [
 ], body=8.5, head=9.5, after=2)
 place(shape_by_id(s, 6), 6.08, 5.5, 5.24, 2.1); place(shape_by_id(s, 8), 6.08, 5.55, 5.22, 2.0)
 fill_comment(shape_by_id(s, 8), [
-    '【着眼点】',
-    '≪敷金≫・返還見込額は原状回復の範囲による（原状復旧図あり、要確認）',
-    f'≪未払社会保険料等≫・{kk(SOCIAL)}千円の納付状況（延滞分の有無は要確認）',
-    f'≪繰越欠損金≫・税務上{kk(CARRY)}千円。株主変更後の利用可否は税理士に要確認',
-    '✓ 時価純資産は今後の資料確認を踏まえて算定',
+    '【財務の着眼点】',
+    '≪運転資本≫・請負未収金は翌月末回収。外注費・人件費の支払が先行するため月末の資金繰りに注意',
+    f'≪未払社会保険料等≫・{kk(SOCIAL)}千円の納付状況（延滞分はデットライク、要確認）',
+    f'≪敷金・繰越欠損金≫・敷金の返還額は原状回復の範囲による。税務上の繰越欠損金{kk(CARRY)}千円',
+    f'✓ ネットキャッシュ{kk(v("ネットキャッシュ", "C15"))}千円（現預金{kk(CASH)}－長期借入金{kk(LOAN)}－未払法人税等{kk(v("ネットキャッシュ", "F5"))}）',
 ], body=8, head=8.5, after=1)
 
 # ---------------------------------------------------------------- 8 譲渡希望条件
@@ -213,49 +301,101 @@ set_text(shape_by_id(s, 56), ['作業請負', '（空港上屋）'])
 set_text(shape_by_id(s, 25), ['業務請負・人材派遣', '（グローバル人材バンク等）'], size=9)
 set_text(shape_by_id(s, 26), ['構内梱包・パレット作成', '（ベルパック・三徳運輸等）'], size=9)
 
-# ---------------------------------------------------------------- 11 事業の流れと提供サービス
+# ---------------------------------------------------------------- LP③ 事業の仕組みと取引実績（テンプレ11）
 s = T[11]
-for sh in list(s.shapes):
-    if not sh.is_placeholder and sh.shape_id != 2:
-        sh._element.getparent().remove(sh._element)
-title(s, '事業の流れと提供サービス')
-ib.textbox(s, 0.50, 0.91, 10.70, 0.42,
-           '梱包を起点に、保税蔵置場の運営、爆発物検査・保税取扱、顧客構内での梱包請負、フォワーダーの事務作業受託へと業務範囲を拡げ、'
-           '「輸出貨物が空港に搬入されるまで」の作業を一括で引き受けられる体制を構築。', size=11, bold=True, color=ib.BODY)
-STEPS = [('集荷・搬入', '荷主・フォワーダーから\n成田の倉庫へ搬入'), ('梱包', '木枠・段ボール・パレット\nドライアイス保冷梱包'),
-         ('保税蔵置', '自社の保税蔵置場で\n輸出許可まで蔵置'), ('検査・ラベリング', '爆発物検査・\n検量・ラベリング'),
-         ('航空会社へ引渡し', '上屋・航空会社へ搬出\n（フォワーダー手配）')]
-x0, wbx, gap = 0.34, 2.05, 0.19
-for i, (h1, b1) in enumerate(STEPS):
+ib.lp_frame(s, '事業の仕組みと取引実績', '事業概要')
+ib.lp_head(s, '梱包した貨物を、そのまま自社の保税蔵置場で蔵置・検査できる',
+           '荷主・フォワーダーから搬入された輸出貨物を、同じ倉庫内で梱包し、保税蔵置・爆発物検査・ラベリングまで行って上屋へ送り出す。'
+           '工程ごとに別の業者へ貨物を移す必要がない。')
+STEPS = [('truck', '搬入', '荷主・フォワーダー\nから倉庫へ'), ('pack', '梱包', 'サイズ合わせ・木枠\nドライアイス保冷'),
+         ('bond', '保税蔵置', '自社の保税蔵置場で\n輸出許可まで蔵置'), ('scan', '検査・ラベリング', '爆発物検査・検量\nラベリング'),
+         ('plane', '上屋へ搬出', '航空会社・上屋へ\n（フォワーダー手配）')]
+x0, wbx, gap, y0 = 0.34, 2.02, 0.225, 2.02
+for i, (k, h1, b1) in enumerate(STEPS):
     x = x0 + i * (wbx + gap)
     on = 1 <= i <= 3
-    hb = ib.rect(s, x, 1.62, wbx, 0.36, fill=ib.NAVY if on else ib.GREY)
-    ib.set_text(hb, h1, size=10, bold=True, color=ib.WHITE if on else ib.NAVY, align=ib.PP_ALIGN.CENTER)
-    ib.rect(s, x, 1.98, wbx, 0.62, fill=ib.PALE if on else ib.WHITE, line=ib.GREY)
-    ib.textbox(s, x + 0.05, 2.04, wbx - 0.1, 0.55, b1, size=8.5, color=ib.BODY, align=ib.PP_ALIGN.CENTER)
-    if i < 4:
-        ib.textbox(s, x + wbx, 1.66, gap, 0.3, '▶', size=9, color=ib.NAVY, align=ib.PP_ALIGN.CENTER)
-ib.textbox(s, x0 + wbx + gap, 2.66, 3 * wbx + 2 * gap, 0.22, '▲ 当社の受託範囲（梱包～保税蔵置～検査・ラベリング）',
-           size=8.5, bold=True, color=ib.NAVY, align=ib.PP_ALIGN.CENTER)
-seg = lambda r, c='H': v(SEG, f'{c}{r}')
-CARDS = [('①', '輸出航空貨物の梱包', f'梱包収入 {mm(seg(5))}百万円（{pc(seg(5, "I"))}）',
-          '成田の自社倉庫で、製品サイズに合わせた段ボール裁断・木枠梱包・ドライアイス保冷梱包に即日対応。', '主要顧客：航空集配サービス、DHL'),
-         ('②', '構内梱包請負', '（梱包収入に含む）',
-          '顧客の工場・倉庫内に人員を配置し梱包作業を請負（つくば事業所：Littelfuse工場構内、丸全昭和運輸倉庫内）。', '主要顧客：三徳運輸、Littelfuseジャパン'),
-         ('③', '保税蔵置場・保税取扱／爆発物検査', f'梱包外収入 {mm(seg(6))}百万円（{pc(seg(6, "I"))}）',
-          '2024年12月に東京税関長の保税蔵置場許可を取得。保税取扱、爆発物検査、ラベリング、機材保管を提供。', '主要顧客：鴻池運輸、DHL、ハッピーカーゴ'),
-         ('④', '業務請負・事務作業受託', f'その他収入 {mm(seg(7))}百万円（{pc(seg(7, "I"))}）',
-          'DHLの新千歳拠点での輸出入オペレーション事務（2025年6月～）、空港上屋での作業請負等。', '主要顧客：DHL、国際空港上屋')]
-for i, (no, nm, rev, desc, cust) in enumerate(CARDS):
-    x = 0.34 + (i % 2) * 5.56; y = 3.05 + (i // 2) * 1.95
-    ib.rect(s, x, y, 5.45, 1.8, fill=ib.WHITE, line=ib.GREY)
-    ib.rect(s, x, y, 0.055, 1.8, fill=ib.NAVY)
-    ib.textbox(s, x + 0.18, y + 0.12, 0.35, 0.3, no, size=13, bold=True, color=ib.NAVY)
-    ib.textbox(s, x + 0.55, y + 0.14, 2.9, 0.3, nm, size=11, bold=True, color=ib.NAVY)
-    ib.textbox(s, x + 3.2, y + 0.16, 2.1, 0.3, rev, size=9, bold=True, color=ib.BLUE, align=ib.PP_ALIGN.RIGHT)
-    ib.textbox(s, x + 0.55, y + 0.55, 4.75, 0.75, desc, size=9.5, color=ib.BODY, line_sp=1.15)
-    ib.textbox(s, x + 0.55, y + 1.38, 4.75, 0.3, cust, size=8.5, color=ib.NOTE)
-note(s, 0.34, 7.0, 10.9, ['※売上高は26/5期。事業区分は勘定科目（梱包収入／梱包外収入／その他収入）と取引内容から整理。構内梱包請負の売上は梱包収入に含まれ、区分別の内訳は要確認。'], size=7.5)
+    ib.rect(s, x, y0, wbx, 1.42, fill=ib.PALE if on else ib.WHITE, line=ib.BLUE if on else ib.GREY, lw=1.0 if on else 0.75)
+    icon_circle(s, k, x + wbx / 2 - 0.31, y0 + 0.10, 0.62, fill=ib.NAVY if on else ib.GREY, st='wh' if on else 'nv')
+    ib.textbox(s, x + 0.05, y0 + 0.76, wbx - 0.1, 0.24, h1, size=10.5, bold=True, color=ib.NAVY, align=PP_ALIGN.CENTER)
+    ib.textbox(s, x + 0.05, y0 + 1.0, wbx - 0.1, 0.40, b1, size=8.3, color=ib.BODY, align=PP_ALIGN.CENTER, line_sp=1.0)
+    if i < len(STEPS) - 1:
+        ib.textbox(s, x + wbx, y0 + 0.5, gap, 0.36, '›', size=20, bold=True, color=ib.BLUE, align=PP_ALIGN.CENTER)
+xa = x0 + (wbx + gap); xb = x0 + 3 * (wbx + gap) + wbx
+ib.rect(s, xa, y0 + 1.50, xb - xa, 0.035, fill=ib.BLUE)
+ib.textbox(s, xa, y0 + 1.55, xb - xa, 0.22, '当社の受託範囲（梱包～保税蔵置～検査・ラベリング）', size=8.5, bold=True, color=ib.BLUE,
+           align=PP_ALIGN.CENTER)
+# 成田事業所でできること（アイコン付きの6項目）
+ib.lp_bar(s, 0.34, 3.86, 11.01, '成田事業所でできること', sub='設備は固定資産台帳・リース契約、許可は保税蔵置場許可書による', h=0.36, size=12)
+CAN = [('cut', '段ボール裁断機で\nサイズ合わせ梱包'), ('hammer', '木枠・木箱の梱包\n（パネルソー等）'), ('snow', 'ドライアイス\n保冷梱包'),
+       ('bond', '輸出冷凍冷蔵貨物\nの保税蔵置'), ('scan', '爆発物検査・\nラベリング'), ('fork', 'フォークリフト\n2台（リース）')]
+cwid = (11.01 - 0.1 * 5) / 6
+for i, (k, t_) in enumerate(CAN):
+    x = 0.34 + i * (cwid + 0.1)
+    ib.rect(s, x, 4.30, cwid, 0.72, fill=ib.SOFT, line=ib.GREY)
+    icon_circle(s, k, x + 0.08, 4.38, 0.56, fill=ib.WHITE, line=ib.GREY)
+    ib.textbox(s, x + 0.68, 4.40, cwid - 0.72, 0.55, t_, size=8.5, bold=True, color=ib.NAVY, line_sp=1.05,
+               anchor=ib.MSO_ANCHOR.MIDDLE)
+cv = lambda r, c: v(TS, f'{c}{r}')
+ib.case_cards(s, 5.15, [
+    ('DHL：梱包から新千歳の事務受託まで', 'DHLグローバルフォワーディングジャパン㈱',
+     f'2022年9月の基本契約に基づき梱包・保税取扱・爆発物検査を受託。2025年6月からは新千歳拠点の輸出入オペレーション事務も受託し、'
+     f'26/5期の売上は{m1(cv(7, "K"))}百万円（前期{m1(cv(7, "I"))}百万円）。'),
+    ('鴻池運輸：保税許可の取得で取引が拡大', '鴻池運輸㈱｜保税蔵置場許可（2024年12月）の取得後',
+     f'保税取扱・爆発物検査・ラベリングを受託。許可取得後の26/5期は{m1(cv(9, "K"))}百万円と、'
+     f'前期（{m1(cv(9, "I"))}百万円）の約{cv(9, "K") / cv(9, "I"):.1f}倍に拡大。'),
+    ('Littelfuse：工場構内に常駐して梱包', 'Littelfuseジャパン合同会社｜つくば事業所',
+     f'電子部品メーカーの工場構内（茨城県稲敷市）に従業員が常駐し梱包を請負。売上は3期とも'
+     f'{min(cv(8, c) for c in "GIK") / 1e6:.0f}～{max(cv(8, c) for c in "GIK") / 1e6:.0f}百万円で安定（26/5期{m1(cv(8, "K"))}百万円）。'),
+], h=1.72)
+note(s, 0.34, 6.98, 11.0, ['※売上高は案件マスター（取引先シート）。取引内容は契約書・総勘定元帳・代表者ヒアリングによる。工程図は当社作成（アイコン：Lucide）。'], size=7.5)
+
+# ---------------------------------------------------------------- LP④ 成田事業所（保税蔵置場）と設備
+s = T['site']
+ib.lp_frame(s, '成田事業所（保税蔵置場）と設備', '事業概要')
+ib.lp_head(s, '成田空港エリアの物流施設に、保税蔵置場と梱包設備を備える',
+           '成田空港が立地する芝山町の「成田エアポート物流ビジネスセンター」で5F倉庫と2F事務所を賃借。倉庫は東京税関長の許可を受けた'
+           '保税蔵置場で、梱包設備とリースのフォークリフトで運営している。')
+# 左：建物の模式図（写真が届けば写真に差し替え）
+bx, by, bw, bh = 0.34, 1.95, 5.15, 3.05
+if os.path.exists(f'{PHOTO}/site.jpg'):
+    ib.photo_tile(s, f'{PHOTO}/site.jpg', bx, by, bw, bh, caption='成田事業所')
+else:
+    ib.rect(s, bx, by, bw, bh, fill=ib.ICE)
+    icon_circle(s, 'building', bx + 0.22, by + 0.2, 0.62, fill=ib.NAVY, st='wh')
+    ib.textbox(s, bx + 0.95, by + 0.22, 4.0, 0.3, '成田エアポート物流ビジネスセンター', size=11.5, bold=True, color=ib.NAVY)
+    ib.textbox(s, bx + 0.95, by + 0.50, 4.0, 0.25, '千葉県山武郡芝山町岩山148-15（本社・成田事業所）', size=8.5, color=ib.NOTE)
+    fx, fw = bx + 0.45, bw - 0.9
+    ib.rect(s, fx, by + 1.00, fw, 0.78, fill=ib.NAVY)
+    icon_circle(s, 'bond', fx + 0.14, by + 1.11, 0.56, fill=ib.WHITE)
+    ib.textbox(s, fx + 0.82, by + 1.08, fw - 0.9, 0.3, f'5F　倉庫 {v("不動産(賃借) ", "E4"):,.0f}㎡', size=12, bold=True, color=ib.WHITE)
+    ib.textbox(s, fx + 0.82, by + 1.40, fw - 0.9, 0.3, '保税蔵置場（輸出一般・冷凍冷蔵）・梱包作業場', size=9, color=ib.ACC_L)
+    ib.textbox(s, fx, by + 1.80, fw, 0.32, '⋮', size=14, bold=True, color=ib.NOTE, align=PP_ALIGN.CENTER)
+    ib.rect(s, fx, by + 2.12, fw, 0.56, fill=ib.BLUE)
+    icon_circle(s, 'office', fx + 0.14, by + 2.17, 0.46, fill=ib.WHITE)
+    ib.textbox(s, fx + 0.82, by + 2.24, fw - 0.9, 0.3, f'2F　事務所 {v("不動産(賃借) ", "E5"):,.2f}㎡ ｜ 本社', size=11, bold=True, color=ib.WHITE)
+    ib.textbox(s, bx + 0.2, by + bh - 0.30, bw - 0.4, 0.24, '※当社の賃借部分のみを示す模式図（他フロアは省略）。写真は受領後に掲載。',
+               size=7.5, color=ib.NOTE)
+# 右：数字タイル（2×3）
+tx, tw, th, tg = 5.70, 1.79, 0.98, 0.10
+TILES = [(f'{kp(6):,.0f}', '㎡', '倉庫（保税蔵置場）'), ('2030', '年11月', '保税蔵置場の許可期限'),
+         ('2029', '年4月', '倉庫・事務所の契約期間満了'), (f'{kp(13):.0f}', '台', 'フォークリフト（リース）'),
+         (f'{kp(14):.0f}', '台', '段ボール裁断機（保有）'), (f'{kp(12):.0f}', '名', '勤続10年以上の従業員（役員除く）')]
+for i, (big, unit, lab) in enumerate(TILES):
+    ib.kpi_tile(s, tx + (i % 3) * (tw + tg), by + (i // 3) * (th + 0.12), tw, th, big, unit, lab, big_size=24)
+ib.textbox(s, tx, by + 2.25, 5.57, 0.75,
+           '倉庫・事務所は定期建物転貸借（2026年5月～2029年4月、中途解約不可）。保税蔵置場は内部監査人による評価・監査の'
+           '税関への提出などを条件とする許可で、管理体制の継続が求められる。', size=8.5, color=ib.BODY, line_sp=1.15)
+# 下：主な設備（保有・リース）
+ib.lp_bar(s, 0.34, 5.15, 11.01, '主な設備（保有・リース）', sub='一覧は「保有設備・許認可」「リース・レンタル設備」頁', h=0.36, size=12)
+EQ = [('cut', '段ボール裁断機', '保有（2013年）'), ('boxes', 'アームステッチャー', '保有（2013年）'), ('hammer', 'パネルソー等（中古2台）', '保有（2013年）'),
+      ('chassis', '冷凍コンテナ用シャーシ', '保有（2024年）'), ('fork', 'フォークリフト 2台', 'リース（～2029年6月）'), ('cctv', '防犯カメラ一式', 'リース（～2031年7月）')]
+for i, (k, h1, b1) in enumerate(EQ):
+    x = 0.34 + i * (cwid + 0.1)
+    ib.rect(s, x, 5.59, cwid, 1.38, fill=ib.WHITE, line=ib.GREY)
+    icon_circle(s, k, x + cwid / 2 - 0.30, 5.67, 0.60, fill=ib.PALE)
+    ib.textbox(s, x + 0.05, 6.33, cwid - 0.1, 0.26, h1, size=9, bold=True, color=ib.NAVY, align=PP_ALIGN.CENTER)
+    ib.textbox(s, x + 0.05, 6.60, cwid - 0.1, 0.24, b1, size=8, color=ib.NOTE, align=PP_ALIGN.CENTER)
+note(s, 0.34, 7.1, 11.0, ['※面積は定期建物転貸借契約、許可期限は保税蔵置場許可書、設備は固定資産台帳（2026年5月期末）・リース契約書、従業員は社員情報による。アイコン：Lucide。'], size=7.5)
 
 # ---------------------------------------------------------------- 12 特徴・強み・成長性
 s = T[12]
@@ -339,9 +479,11 @@ set_lead(s, '代表取締役の下、部長が業務全般を統括。成田事�
             '繁閑や業務請負案件には人材派遣・協力会社を組み合わせて対応している。')
 set_box(shape_by_id(s, 72), ['株主', '庄司 和夫（100%）'])
 set_box(shape_by_id(s, 30), ['庄司　和夫', '代表取締役（No.1）'])
-set_box(shape_by_id(s, 31), ['成田事業所', f'部長 K.Y氏（No.2）'])
+set_box(shape_by_id(s, 31), ['成田事業所', f'部長 {v(EM, "D6")}氏（No.2）'])
 set_box(shape_by_id(s, 32), ['梱包・保税', f'正社員 {sum(1 for e in emp[1:] if e[1] == "成田" and e[0] == "正社員") - 2}名'])
 set_box(shape_by_id(s, 33), ['総務経理・見積', '正社員1・パート1'])
+for i_, y_ in ((32, 5.18), (33, 5.97)):                                  # 2行目が折り返さない幅に広げる
+    place(shape_by_id(s, i_), 1.57, y_, 1.55)
 set_box(shape_by_id(s, 34), ['つくば事業所', '顧客工場構内'])
 set_box(shape_by_id(s, 35), ['構内梱包', f'正社員 {N_TKB}名'])
 set_box(shape_by_id(s, 39), ['外部人材', '派遣・業務請負'])
@@ -376,7 +518,7 @@ drop_pics(s)
 set_lead(s, f'代表者を含め{len(emp)}名（正社員{N_REG}名・パート{N_PT}名、平均年齢{AVG_AGE:.1f}歳・平均勤続{AVG_TEN:.1f}年）。'
             '成田は保税（NACCS）・梱包の経験者、つくばは勤続10年超のベテランが中心。')
 t, yb = paste(s, '従業員!B4:Q24', 0.34, 1.5, 11.0, 0.72, target=5.45)
-note(s, 0.34, yb + 0.08, 11.0, ['※2026年10月受領の社員情報。年齢・勤続年数は2026年10月1日時点。月額給与は基本給＋諸手当（時間外・賞与除く）。役員以外はイニシャルで記載。'], size=7.5)
+note(s, 0.34, yb + 0.08, 11.0, ['※2026年10月受領の社員情報。年齢・勤続年数は2026年10月1日時点。月額給与は基本給＋諸手当（時間外・賞与除く）。従業員はイニシャル（名・姓の順）で記載。'], size=7.5)
 
 # ---------------------------------------------------------------- 20 拠点概要
 s = T[20]
@@ -407,12 +549,40 @@ note(s, 0.34, 7.25, 10.9, ['※保税蔵置場許可書の面積は1,825㎡、20
 # ---------------------------------------------------------------- 23 保有設備・許認可
 s = T[23]
 title(s, '保有設備・許認可')
-set_lead(s, '主要設備は成田事業所の電源設備と段ボール裁断機・木材加工機（いずれも償却済み）。フォークリフト・防犯カメラ・複合機はリース、'
-            'ユニットハウスはレンタルで調達しており、設備投資の負担は小さい。')
-t, yb = paste(s, '設備!B2:K13', 0.34, 1.55, 11.0, 0.78)
-ib.section_bar(s, 0.34, yb + 0.25, 2.2, '許認可等', h=0.32, size=11)
-t, yb2 = paste(s, '許認可!B3:E6', 0.34, yb + 0.65, 11.0, 0.85)
-note(s, 0.34, yb2 + 0.12, 11.0, ['※保有設備は固定資産台帳（2026年5月期末）より。取得原価には少額減価償却資産（313千円）を含む。旧拠点所在の建物・構築物は現存の有無を要確認。'], size=7.5)
+set_lead(s, f'保有設備は成田事業所の電源工事（簿価{kk(v("設備", "J3"))}千円）と段ボール裁断機・木材加工機等で、大半は償却済み'
+            f'（簿価合計{kk(v("設備", "J13"))}千円）。許認可の中核は東京税関長の保税蔵置場許可（2030年11月まで）。')
+t, yb = paste(s, '設備!B2:K13', 0.34, 1.55, 11.0, 0.76)
+note(s, 0.34, yb + 0.03, 11.0, ['※固定資産台帳（2026年5月期末）。取得原価には少額減価償却資産（313千円）を含む。旧拠点所在の建物・構築物は現存の有無を要確認。'
+                                 'リース・レンタル設備は次頁。'], size=7.5)
+ib.section_bar(s, 0.34, yb + 0.40, 2.6, '許認可等', h=0.30, size=10.5)
+t, yb3 = paste(s, '許認可!B3:E6', 0.34, yb + 0.76, 11.0, 0.76, target=1.0)
+
+# ---------------------------------------------------------------- 23b リース・レンタル設備（リースシート）
+s = T['23b']
+title(s, 'リース・レンタル設備')
+LS = 'リース'
+kinds = [v(LS, f'C{r}') for r in range(4, 10)]
+n_ls, n_rt = kinds.count('リース'), kinds.count('レンタル')
+set_lead(s, f'フォークリフト・防犯カメラ・複合機はリース、ユニットハウス等はレンタルで調達（{n_ls + n_rt}件、月額計{kk(v(LS, "G10"))}千円）。'
+            f'未経過リース料は{kk(v(LS, "I10"))}千円で、設備投資の負担を抑えた運営となっている。')
+t, yb = paste(s, 'リース!B3:J10', 0.34, 1.55, 11.0, 0.8)
+note(s, 0.34, yb + 0.03, 11.0, [v(LS, 'B12')], size=7.5)
+y0 = yb + 0.42
+cmt(s, 0.34, y0, 5.4, 7.15 - y0, [
+    '≪着眼点≫',
+    f'・リース・レンタルの月額計{kk(v(LS, "G10"))}千円は年換算{kk(v(LS, "G10") * 12)}千円で、26/5期売上高の{pc(v(LS, "G10") * 12 / S37)}。',
+    '・保有設備は大半が償却済みで、設備の調達はリース・レンタルが中心。',
+    f'・主力のフォークリフト（8FB30）は{str(v(LS, "F4")).split("～")[1].split("（")[0]}まで。倉庫・事務所の契約満了（2029年4月）と時期が近く、'
+    '拠点の契約更新と合わせて見直す時期になると想定。',
+    '・リース資産・リース債務はB/Sに計上されておらず、賃借料（原価・販管費）として処理していると推察（要確認）。',
+], head='Comment')
+cmt(s, 5.95, y0, 5.4, 7.15 - y0, [
+    '≪確認事項≫',
+    '・フォークリフト（7FB30）：リース開始日と台数（支払予定表は2027年3月までの12か月分のみ）',
+    '・ユニットハウス3棟：設置場所（成田事業所・つくば事業所のいずれか）',
+    '・フォークリフト（8FB30）：保守点検契約の有無（リースには保守を含まない）',
+    '・株式譲渡に際してリース会社の承諾が必要な条項の有無',
+], head='要確認事項')
 
 # ---------------------------------------------------------------- 25-28 財務情報詳細（財務入力シートをそのまま貼る）
 s = T[25]
@@ -484,7 +654,7 @@ mons = [v(MS, f'B{r}') for r in range(4, 20)]
 sal = [v(MS, f'C{r}') for r in range(4, 20)]; opl = [v(MS, f'D{r}') for r in range(4, 20)]
 plus = [mons[i] for i in range(12) if opl[i] > 0]
 set_lead(s, f'26/5期の月次売上高は{min(sal[:12]) / 1e6:.0f}～{max(sal[:12]) / 1e6:.0f}百万円で推移。営業損益は'
-            f'{"・".join(m[2:].replace("/", "年") + "月" for m in plus)}に黒字化。進行期（2026年6～9月）は7月に黒字、4か月累計の営業損益は{sum(opl[12:]) / 1e6:.1f}百万円。')
+            f'{"・".join(m[2:].replace("/", "年") + "月" for m in plus)}に黒字化。進行期（2026年6～9月）は7月に黒字、4か月累計の営業損益は{m1(sum(opl[12:]))}百万円。')
 for k_, (vals_, ttl, col) in enumerate([(sal, '売上高（百万円）', '0B3041'), (opl, '営業損益（百万円）', '0889C9')]):
     cd = CategoryChartData()
     cd.categories = [m[2:] for m in mons]
@@ -523,4 +693,5 @@ t, yb = paste(s, 'その他補足!B3:C12', 0.49, 1.6, 10.71, 0.9, target=5.0)
 set_lead(s, '取引金融機関・税務・主要契約・人事制度等の補足情報。税務上の繰越欠損金を有している。')
 
 prs.save(OUT)
+scrub_doc_props(OUT)                     # 前案件・作成者の痕跡をファイルのプロパティから消す
 print('saved', OUT, len(prs.slides))
