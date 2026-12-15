@@ -749,14 +749,14 @@ em['M4'] = '月額給与\n（千円）'
 for r in range(8, 35):
     for c in 'CDEFGHIJKLMNOPQ':
         em[f'{c}{r}'] = None
-hide_cols(em, 'C', 'D', 'F', 'G', 'I', 'N', 'O', 'P')
-em.column_dimensions['K'].width = 18; em.column_dimensions['Q'].width = 34
+hide_cols(em, 'C', 'F', 'G', 'I', 'N', 'O', 'P')       # 氏名は出さずイニシャル（D列）で表示
+em.column_dimensions['D'].width = 10; em.column_dimensions['K'].width = 18; em.column_dimensions['Q'].width = 34
 hide_rows(em, *range(8, 35))
 mark(em, 'B4:Q7', '従業員一覧')
 em['B37'] = '人数'; em['E37'] = '=COUNTA(E5:E7)'
 em['B38'] = '平均年齢'; em['E38'] = '=AVERAGE(H5:H7)'
 em['B39'] = '2027年1月以降の人数'; em['E39'] = 2
-em['B41'] = '※出所：売主様メール（2026年12月）。氏名・生年月日・入社日は概要書に貼らない（非表示列）。性別・役職・賞与・雇用契約は要確認。'
+em['B41'] = '※出所：売主様メール（2026年12月）。概要書では氏名をイニシャル（名・姓の順。例：田中花子→H.T）で示し、氏名・生年月日・入社日は貼らない（非表示列）。イニシャルは一般的な読みによる（要確認）。性別・役職・賞与・雇用契約は要確認。'
 
 # --- 拠点
 bp = wb['拠点(本社等)']
