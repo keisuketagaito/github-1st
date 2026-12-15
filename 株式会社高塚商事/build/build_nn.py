@@ -24,7 +24,6 @@ miss = fill_nonname(prs, {
     '業種': '物流業（輸出航空貨物の梱包・保税蔵置）',
     'エリア': '関東地方',
     '売上高': '3億円程度',
-    'EBITDA': 'NDA締結後に開示',
     '従業員': '20名程度',
     'ビジネス面': [
         '国際空港エリアで、輸出航空貨物の梱包から保税蔵置・検査まで一貫対応。',
@@ -44,6 +43,16 @@ miss = fill_nonname(prs, {
     '希望株価': '応相談',
 })
 assert not miss, miss
+
+# EBITDA行は記載しない（依頼者指示 2026/12：直近期の調整後EBITDAがマイナスのため）。
+# 事業内容表を4行にし、空いた高さを特徴・強みの3行へ配分して補足事項以下の位置は動かさない
+from pptx.util import Inches
+tb = find_table(prs, '業種'); rows = tb.table._tbl.findall(qn('a:tr'))
+ebitda = [tr for tr in rows if 'EBITDA' in ''.join(t.text or '' for t in tr.iter(qn('a:t')))][0]
+dh = ebitda.get('h'); tb.table._tbl.remove(ebitda); tb.height = tb.height - int(dh)
+move_text(prs, '特徴・強み', 4.24 - int(dh) / 914400)
+ft = find_table(prs, 'ビジネス面')
+place_table(ft, y=4.61 - int(dh) / 914400, heights=[r.height / 914400 + int(dh) / 914400 / 3 for r in ft.table.rows])
 
 # 受領フォーマットの赤字（修正箇所の目印）は通常色（tx1）に戻す
 for sh in prs.slides[0].shapes:
