@@ -13,6 +13,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_LABEL_POSITION, XL_TICK_LABEL_POSITION
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
+from openpyxl.utils import get_column_letter
 
 MASTER, OUT = sys.argv[1:3]
 wb = load_workbook(MASTER, data_only=True)
@@ -60,6 +61,7 @@ T['hero'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T[5]))         # 会�
 T['biz'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T['hero']))     # 事業の全体像
 T['site'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T[11]))        # 拠点と設備（T[11]＝事業の仕組みと実績）
 T['23b'] = ib.duplicate_slide(prs, idx(T[23]), after=idx(T[23]))         # リース・レンタル設備
+T['cust'] = ib.duplicate_slide(prs, idx(T[11]), after=idx(T[14]))        # 主要顧客別の売上推移（LP型）
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICON = os.environ.get('MA_ICON', os.path.join(HERE, 'icons'))           # prep_icons.py の出力（Lucide、ISC）
 PHOTO = os.environ.get('MA_PHOTO', '/home/user/github-1st/株式会社高塚商事/写真')   # 売主提供の写真（受領後に置く）
@@ -138,7 +140,7 @@ cmt(s, 6.95, 1.62, 4.40, max(yb, 6.6) - 1.62, [
     '≪身軽な資産構成≫',
     f'・不動産は保有せず倉庫・事務所は賃借（2029年4月まで）。税務上の繰越欠損金{kk(CARRY)}千円。',
     '≪収益向上の余地（弊社の評価）≫',
-    f'・26/5期は前期比{pc(S37 / S36 - 1)}の増収で売上総利益が黒字に転換。倉庫賃料等の固定費は取扱量の拡大で吸収でき、利益水準を引き上げる余地が大きいと想定。',
+    f'・26/5期は前期比{pc(S37 / S36 - 1)}の増収で売上総利益が黒字に転換。進行期（6～10月）の売上高も前年同期比＋{pc(v("顧客別月次", "AI15") / v("顧客別月次", "AH15") - 1)}。固定費は取扱量の拡大で吸収でき、利益水準を引き上げる余地が大きいと想定。',
 ], head='本件のポイント')
 note(s, 0.34, max(yb, 6.6) + 0.1, 10.9, ['※2026年7月取得の登記簿、2026年5月期の法人税申告書、株式贈与契約書、2026年10月受領の社員情報等による。'], size=7.5)
 
@@ -449,6 +451,57 @@ t, yb = paste(s, '取引先!B2:M16', 0.34, 1.55, 11.0, 0.72, target=4.9)
 note(s, 0.34, yb + 0.15, 11.0, [v(TS, 'B18'), '※三徳運輸向けは丸全昭和運輸㈱倉庫内での構内梱包、Littelfuseジャパン向けは同社工場構内での梱包（つくば事業所）。'], size=7.5)
 set_lead(s, f'上位5社で26/5期売上の{pc(TOP5)}を占める。本店移転を機に、三徳運輸・航空集配サービス・鴻池運輸といった'
             '大手物流会社・フォワーダーとの取引を拡大している。')
+
+# ---------------------------------------------------------------- LP⑤ 主要顧客別の売上推移（顧客別月次シート）
+s = T['cust']
+CM = '顧客別月次'
+assert v(CM, 'AL3') == '主要顧客' and v(CM, 'B15') == '合計' and str(v(CM, 'AH3')).startswith('前年同期') and str(v(CM, 'AI3')).startswith('進行期')
+cm_m = [v(CM, f'{CLx}3') for CLx in [get_column_letter(c) for c in range(3, 32)]]
+cm = lambda r, c: v(CM, f'{get_column_letter(c)}{r}') or 0
+TOT = [cm(15, c) for c in range(3, 32)]
+PY, CY = v(CM, 'AH15'), v(CM, 'AI15')
+i_max = max(range(len(TOT)), key=lambda i: TOT[i])
+assert i_max == len(TOT) - 1                                        # 2026年10月が期間中の最高（下の文言の前提）
+GR = {nm: v(CM, f'AJ{r}') for r, nm in ((4, 'kks'), (5, 'san'), (6, 'dhl'))}
+ib.lp_frame(s, '主要顧客別の売上推移', '事業概要')
+ib.lp_head(s, f'主要顧客との取引が拡大し、進行期は前年同期比＋{pc(CY / PY - 1)}で推移',
+           f'DHL・三徳運輸・航空集配サービス向けが伸長。2026年10月の月次売上高は{m1(TOT[-1])}百万円と、'
+           f'データのある2024年6月以降で最高となった。')
+ib.kpi_row(s, 1.92, [(m1(CY), '百万円', '進行期の売上高（2026年6～10月）'),
+                     (f'+{_r(CY / PY * 100 - 100, 1)}', '%', f'前年同期比（25年6～10月 {m1(PY)}百万円）'),
+                     (m1(TOT[-1]), '百万円', '2026年10月の月次売上高（期間中の最高）'),
+                     (f'+{_r(GR["dhl"] * 100, 0)}', '%', 'DHL向けの前年同期比')], h=1.0, big_size=28)
+# 左：月次の積上げ棒（顧客別）
+SER = [(4, '航空集配サービス', '0B3041'), (5, '三徳運輸', '2F6E9A'), (6, 'DHL', '0889C9'), (7, 'Littelfuseジャパン', '6FB6E3'),
+       (8, '鴻池運輸', 'A9CFEA')]
+cd = CategoryChartData()
+cd.categories = [m for m in cm_m]
+for r, nm, _ in SER:
+    cd.add_series(nm, [round(cm(r, c) / 1e6, 1) for c in range(3, 32)])
+cd.add_series('その他', [round((cm(15, c) - sum(cm(r, c) for r, _, _ in SER)) / 1e6, 1) for c in range(3, 32)])
+gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_STACKED, Inches(0.34), Inches(3.08), Inches(7.0), Inches(3.82), cd)
+ch = gf.chart
+ch.has_title = True; ch.chart_title.text_frame.text = '顧客別の月次売上高（百万円、2024年6月～2026年10月）'
+for p_ in ch.chart_title.text_frame.paragraphs:
+    for r_ in p_.runs:
+        r_.font.size = Pt(9.5); r_.font.bold = True; r_.font.name = JP
+ch.has_legend = True; ch.legend.position = XL_LEGEND_POSITION.BOTTOM; ch.legend.include_in_layout = False
+ch.legend.font.size = Pt(8); ch.legend.font.name = JP
+ch.value_axis.tick_labels.font.size = Pt(8); ch.category_axis.tick_labels.font.size = Pt(7)
+ch.value_axis.has_major_gridlines = True
+ch.value_axis.major_gridlines.format.line.color.rgb = RGBColor(0xE3, 0xE7, 0xE9)
+for i, (_, _, col) in enumerate(SER + [(0, '', 'D9D9D9')]):
+    ser = ch.plots[0].series[i]
+    ser.format.fill.solid(); ser.format.fill.fore_color.rgb = RGBColor.from_string(col)
+ch.plots[0].gap_width = 40; ch.plots[0].overlap = 100
+# 右：主要顧客の前年同期比較（顧客別月次シートの要約）
+ib.lp_bar(s, 7.55, 3.08, 3.80, '6～10月の前年同期比較', h=0.36, size=11)
+t, yb = paste(s, f"{CM}!AL3:AO10", 7.55, 3.50, 3.80, 0.82)
+ib.textbox(s, 7.55, yb + 0.10, 3.80, 1.0,
+           '大手フォワーダー（DHL）と物流会社（三徳運輸・航空集配サービス）の3社が伸びを牽引。'
+           '同じ顧客から梱包・保税・業務請負を重ねて受託でき、取引の深掘りが進んでいる（弊社の評価）。',
+           size=8.5, color=ib.BODY, line_sp=1.15)
+note(s, 0.34, 7.0, 11.0, ['※顧客先別売り上げ一覧表（2026年12月受領）。各期の合計はPL・試算表の売上高と一致（千円未満の差あり）。2026年10月は売上高のみ（試算表未受領）。'], size=7.5)
 
 SP = '仕入先'
 top3 = sum(v(SP, f'J{r}') for r in (5, 6, 7)) / v(SP, 'J16')

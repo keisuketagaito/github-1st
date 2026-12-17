@@ -381,6 +381,65 @@ for i, (k, d, src, to) in enumerate(ADD):
     row_style(ws, 23, r, 2, 6)
     ws.cell(r, 2, 21 + i); ws.cell(r, 3, k); ws.cell(r, 4, d); ws.cell(r, 5, src); ws.cell(r, 6, to)
 
+# ---------------------------------------------------------------- 受領資料（2026年12月17日）：顧客先別売り上げ一覧表
+# (7) 顧客別月次（2024年6月～2026年10月）。各期合計はPL・試算表の売上高と照合（検算行）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sales_parse import load as load_sales, GROUPS, OTHER
+from openpyxl.utils import get_column_letter as CL
+SALES = os.environ.get('MA_SALES', '/tmp/claude-0/s/442015379088/scratchpad/new1217/sales.xlsx')
+sd, sm = load_sales(SALES)
+ws = im_sheet(wb, '顧客別月次', '顧客別の月次売上（IM：主要顧客別の売上推移）')
+SG = [g for _, g in GROUPS] + [OTHER]
+NM = len(sm)
+c_fy1, c_fy2, c_py, c_cy, c_gr = NM + 3, NM + 4, NM + 5, NM + 6, NM + 7
+cw(ws, {'B': 2.6, **{CL(3 + j): 0.62 for j in range(NM)}, CL(c_fy1): 0.85, CL(c_fy2): 0.85, CL(c_py): 0.95, CL(c_cy): 0.95, CL(c_gr): 0.7})
+row(ws, 3, 2, ['顧客'] + [f'{y % 100:02d}/{m:02d}' for y, m in sm] + ['25/5期', '26/5期', '前年同期\n(25年6～10月)', '進行期\n(26年6～10月)', '増減率'],
+    'hdr', height=32)
+mi = {m: 3 + j for j, m in enumerate(sm)}
+rng = lambda r, a, b: f'SUM({CL(mi[a])}{r}:{CL(mi[b])}{r})'
+for k, g in enumerate(SG):
+    r = 4 + k
+    vals = [g] + [sd.get((g, m)) for m in sm] + [
+        '=' + rng(r, (2024, 6), (2025, 5)), '=' + rng(r, (2025, 6), (2026, 5)),
+        '=' + rng(r, (2025, 6), (2025, 10)), '=' + rng(r, (2026, 6), (2026, 10)),
+        f'=IF({CL(c_py)}{r}=0,"-",{CL(c_cy)}{r}/{CL(c_py)}{r}-1)']
+    row(ws, r, 2, vals, ['lab'] + ['num'] * (NM + 5), fmts=[None] + [KI] * (NM + 4) + ['0.0%;△0.0%'], height=19)
+rt = 4 + len(SG)
+row(ws, rt, 2, ['合計'] + [f'=SUM({CL(c)}4:{CL(c)}{rt - 1})' for c in range(3, c_cy + 1)] + [f'={CL(c_cy)}{rt}/{CL(c_py)}{rt}-1'],
+    ['sub'] + ['subn'] * (NM + 5), fmts=[None] + [KI] * (NM + 4) + ['0.0%;△0.0%'], height=20)
+ws.cell(rt + 1, 2, '検算：PL・試算表の売上高との差（円）')
+ws.cell(rt + 1, c_fy1, f'={CL(c_fy1)}{rt}-PL!E11')
+ws.cell(rt + 1, c_fy2, f'={CL(c_fy2)}{rt}-PL!G11')
+ws.cell(rt + 1, c_cy, f'=SUM({CL(mi[(2026, 6)])}{rt}:{CL(mi[(2026, 9)])}{rt})-PL!K11')
+ws.cell(rt + 3, 2, '※顧客先別売り上げ一覧表（2026年12月受領）。本社分（ピボット）とつくば事業所分（Littelfuseジャパン、手数料・調整後）を合算。'
+                   '同一顧客の「60」付きの行は合算（科目の区分は要確認）。2026年10月は試算表未受領のため売上高のみ。'
+                   'PL・試算表との差は千円未満（端数・調整の計上差）。')
+label(ws, f'B3:{CL(c_gr)}{rt}', '主要顧客別の売上推移（月次グラフの原本）')
+TOP = ['三徳運輸㈱', '航空集配サービス㈱', 'DHLグローバルフォワーディングジャパン㈱', 'Littelfuseジャパン合同会社', '鴻池運輸㈱']
+SHORT = {'三徳運輸㈱': '三徳運輸', '航空集配サービス㈱': '航空集配サービス', 'DHLグローバルフォワーディングジャパン㈱': 'DHL',
+         'Littelfuseジャパン合同会社': 'Littelfuseジャパン', '鴻池運輸㈱': '鴻池運輸'}
+r0, cS = 3, c_gr + 2                            # 要約は表の右（専用の列幅）
+cw(ws, {CL(cS): 1.7, CL(cS + 1): 1.0, CL(cS + 2): 1.0, CL(cS + 3): 0.8})
+row(ws, r0, cS, ['主要顧客', '前年同期\n(25年6～10月)', '進行期\n(26年6～10月)', '増減率'], 'hdr', height=32)
+for k, g in enumerate(TOP):
+    gr = 4 + SG.index(g); r = r0 + 1 + k
+    row(ws, r, cS, [SHORT[g], f'={CL(c_py)}{gr}', f'={CL(c_cy)}{gr}', f'={CL(c_gr)}{gr}'], ['lab', 'num', 'num', 'num'],
+        fmts=[None, KI, KI, '+0.0%;△0.0%'], height=20)
+ro = r0 + 1 + len(TOP)
+tops = ','.join(f'{CL(c_py)}{4 + SG.index(g)}' for g in TOP); topc = ','.join(f'{CL(c_cy)}{4 + SG.index(g)}' for g in TOP)
+row(ws, ro, cS, ['その他', f'={CL(c_py)}{rt}-SUM({tops})', f'={CL(c_cy)}{rt}-SUM({topc})', f'={CL(cS + 2)}{ro}/{CL(cS + 1)}{ro}-1'],
+    ['lab', 'num', 'num', 'num'], fmts=[None, KI, KI, '+0.0%;△0.0%'], height=20)
+row(ws, ro + 1, cS, ['合計', f'={CL(c_py)}{rt}', f'={CL(c_cy)}{rt}', f'={CL(cS + 2)}{ro + 1}/{CL(cS + 1)}{ro + 1}-1'], ['sub', 'subn', 'subn', 'subn'],
+    fmts=[None, KI, KI, '+0.0%;△0.0%'], height=20)
+label(ws, f'{CL(cS)}{r0}:{CL(cS + 3)}{ro + 1}', '主要顧客別の売上推移（右表）')
+# 要確認事項に追加
+ws = wb['その他']
+ws.insert_rows(26, amount=1)
+row_style(ws, 25, 26, 2, 6)
+ws.cell(26, 2, 23); ws.cell(26, 3, '取引先')
+ws.cell(26, 4, '顧客先別売り上げ一覧表で同一顧客に「60」付きの行がある理由（売上科目・請求区分の違い等）')
+ws.cell(26, 5, '経理担当者'); ws.cell(26, 6, '主要顧客別の売上推移')
+
 # ---------------------------------------------------------------- 貼付範囲一覧
 ws = wb['設備']
 hide_cols(ws, 'E', 'H')
